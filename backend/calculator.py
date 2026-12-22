@@ -87,13 +87,13 @@ def build_plans(now: datetime, line5: list[datetime], gyeongui: list[dict]) -> d
     """화면에 보여 줄 출발 계획 목록을 만든다.
 
     past:     이미 지나간 시각 중 가장 최근의 좋은 계획 1개 (뛰면 탈 수도 있으니까)
-    upcoming: 지금부터 60분 안에 나가는 좋은 계획들 (빠른 순)
+    upcoming: 오늘 앞으로 나갈 수 있는 좋은 계획 전부 (빠른 순)
+              단, 실시간 위치에 보이는 열차까지만 계산할 수 있다
     """
     combos = make_combos(line5, gyeongui)
-    window_end = now + timedelta(minutes=config.LIST_WINDOW_MIN)
 
     past = pick_good([c for c in combos if c["leave"] < now])
-    upcoming = pick_good([c for c in combos if now <= c["leave"] <= window_end])
+    upcoming = pick_good([c for c in combos if c["leave"] >= now])
 
     return {
         "past": to_json(past[-1], now, True) if past else None,   # 지난 것 중 가장 최근

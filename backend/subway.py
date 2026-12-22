@@ -3,6 +3,8 @@
 # config.py의 역별 소요시간 표를 더해서 도착 시각을 추정한다.
 
 import os
+import threading
+import time
 from datetime import datetime, timedelta
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
@@ -33,6 +35,25 @@ def fetch_positions(line_name: str) -> list[dict]:
     url = f"{BASE_URL}/{API_KEY}/json/realtimePosition/0/100/{quote(line_name)}"
     res = requests.get(url, timeout=5)
     return res.json().get("realtimePositionList", [])
+
+
+_cache = {}                      # 노선 이름 → (받은 때, 열차 목록)
+_cache_lock = threading.Lock()   # 자물쇠: 여러 요청이 동시에 와도 한 명만 API를 부르고, 나머지는 기다렸다가 같이 쓴다
+
+
+def get_positions(line_name: str) -> list[dict]:
+    """fetch_positions와 같지만, 20초(POSITION_CACHE_SEC) 안에 받은 것이 있으면 API를 다시 부르지 않는다.
+
+    예) 20:00:00에 A가 열면 API 호출 → 20:00:10에 B가 열면 A가 받은 것을 같이 씀
+    오류가 나면 저장하지 않으므로, 다음 요청 때 다시 시도한다.
+    """
+    with _cache_lock:
+        saved = _cache.get(line_name)
+        if saved and time.monotonic() - saved[0] < config.POSITION_CACHE_SEC:
+            return saved[1]
+        rows = fetch_positions(line_name)
+        _cache[line_name] = (time.monotonic(), rows)
+        return rows
 
 
 # ─────────────────────────────────────────────
@@ -80,7 +101,7 @@ def minutes_left(train: dict, target: str, table: dict) -> float | None:
 def line5_arrivals(now: datetime) -> list[datetime]:
     """장한평역에 들어올 5호선(방화행) 열차들의 도착 예상 시각. 예) [20:03:30, 20:10:12, ...]"""
     result = []
-    for t in fetch_positions(config.LINE5_LINE_NAME):
+    for t in get_positions(config.LINE5_LINE_NAME):
         if t["updnLine"] != config.LINE5_POS_UPDN:
             continue
         minutes = minutes_left(t, config.LINE5_STATION, config.LINE5_TO_JANGHANPYEONG)
@@ -111,7 +132,7 @@ def gyeongui_arrivals() -> list[dict]:
     예) [{"at": 20:30:22(시각), "station": "회기", "stops_away": 2, "train_no": "5142"}, ...]
     """
     result = []
-    for t in fetch_positions(config.GYEONGUI_LINE_NAME):
+    for t in get_positions(config.GYEONGUI_LINE_NAME):
         # 위치 API는 방향을 숫자로 준다: "0" = 상행(왕십리 → 이촌 쪽)
         if t["updnLine"] == config.GYEONGUI_POS_UPDN:
             minutes = minutes_left(t, config.GYEONGUI_STATION, config.GYEONGUI_TO_WANGSIMNI)

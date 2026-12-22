@@ -1,8 +1,11 @@
 # 실시간 위치 → 도착 시각으로 바꾸는 규칙(subway.py)을 확인하는 테스트.
 # 진짜 API 대신 가짜 열차를 넣어 주므로, 키나 인터넷이 없어도 된다.
 
+import threading
+import time
 from datetime import datetime
 
+import pytest
 from fastapi.testclient import TestClient
 
 import config
@@ -10,6 +13,12 @@ import main
 import subway
 
 NOW = datetime(2026, 12, 22, 20, 0, tzinfo=subway.KST)
+
+
+@pytest.fixture(autouse=True)
+def empty_cache():
+    """테스트끼리 저장된 열차가 섞이지 않게, 매번 캐시를 비우고 시작한다."""
+    subway._cache.clear()
 
 
 def train(station, status="1", end="방화", updn="0", at="20:00:00"):
@@ -20,6 +29,7 @@ def train(station, status="1", end="방화", updn="0", at="20:00:00"):
 
 def line5(monkeypatch, *trains):
     """가짜 열차들을 넣고, 장한평 도착까지 남은 분을 돌려준다."""
+    subway._cache.clear()
     monkeypatch.setattr(subway, "fetch_positions", lambda line: list(trains))
     return [(a - NOW).total_seconds() / 60 for a in subway.line5_arrivals(NOW)]
 
@@ -60,3 +70,40 @@ def test_error_log_hides_key(monkeypatch, capsys):
     assert res.json()["error"] is True
     assert "ConnectionError" in out.out
     assert "SECRET_KEY" not in out.out + out.err + res.text
+
+
+def test_cache_shares_one_call(monkeypatch):
+    calls = []
+
+    def slow_fetch(line):
+        calls.append(line)
+        time.sleep(0.05)   # API가 느린 척
+        return []
+    monkeypatch.setattr(subway, "fetch_positions", slow_fetch)
+
+    # 10명이 동시에 열어도 API는 한 번만 부른다
+    people = [threading.Thread(target=subway.get_positions, args=("5호선",)) for _ in range(10)]
+    for p in people:
+        p.start()
+    for p in people:
+        p.join()
+    assert calls == ["5호선"]
+
+    # 노선이 다르면 따로 부른다
+    subway.get_positions("경의중앙선")
+    assert calls == ["5호선", "경의중앙선"]
+
+    # 저장 시간이 지나면 다시 부른다
+    monkeypatch.setattr(config, "POSITION_CACHE_SEC", 0)
+    subway.get_positions("5호선")
+    assert len(calls) == 3
+
+
+def test_error_is_not_cached(monkeypatch):
+    def fail(line):
+        raise ConnectionError
+    monkeypatch.setattr(subway, "fetch_positions", fail)
+    with pytest.raises(ConnectionError):
+        subway.get_positions("5호선")
+    monkeypatch.setattr(subway, "fetch_positions", lambda line: ["열차"])
+    assert subway.get_positions("5호선") == ["열차"]   # 바로 다시 시도해서 성공

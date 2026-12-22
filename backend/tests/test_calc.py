@@ -66,10 +66,10 @@ def test_all_over_limit_keep_shortest():
     assert len(r["upcoming"]) == 1 and r["upcoming"][0]["wait_gyeongui_min"] == 14, r
 
 
-def test_only_within_60min():
-    # 23:30 출발은 60분 밖이라 빠진다
+def test_shows_plans_after_60min():
+    # 60분이 넘게 남은 23:30 출발도 보여 준다
     r = build_plans(t("22:00"), [t("22:22"), t("23:35")], [g("22:34"), g("23:47")])
-    assert [p["leave_at"] for p in r["upcoming"]] == ["22:17"], r
+    assert [p["leave_at"] for p in r["upcoming"]] == ["22:17", "23:30"], r
 
 
 def test_nothing():
