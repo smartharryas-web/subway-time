@@ -1,8 +1,8 @@
 # 경의중앙선 "역 → 왕십리" 실제 소요시간을 재는 도구 (config.py의 표를 고칠 때 쓴다)
 #
-# 1) 기록:  python measure_travel.py collect 75
+# 1) 기록:  uv run python measure_travel.py collect 75
 #      → 75분 동안 20초마다 실시간 위치를 받아서 data/positions.jsonl 에 쌓는다
-# 2) 분석:  python measure_travel.py analyze
+# 2) 분석:  uv run python measure_travel.py analyze
 #      → 열차마다 "X역에 도착한 시각"과 "왕십리에 도착한 시각"의 차이를 모아서
 #        역별 중간값(가운데 값)을 보여 준다
 
@@ -32,13 +32,14 @@ def collect(minutes: int):
                                 ["trainNo", "statnNm", "trainSttus", "recptnDt",
                                  "statnTnm", "directAt"]}, ensure_ascii=False) + "\n")
         except Exception as e:
-            print("받기 실패:", e)
+            print("받기 실패:", type(e).__name__, flush=True)  # 오류 내용엔 API 키가 든 주소가 있어서 종류만 출력
         time.sleep(20)
     print("기록 끝:", DATA)
 
 
 def analyze():
-    # 열차번호별로 (역, 상태) → 처음 본 시각
+    # (날짜, 열차번호)별로 (역, 상태) → 처음 본 시각
+    # 열차번호는 매일 반복되므로, 날짜를 같이 써야 어제와 오늘 기록이 섞이지 않는다
     first_seen = {}
     for line in DATA.read_text(encoding="utf-8").splitlines():
         r = json.loads(line)
@@ -46,7 +47,7 @@ def analyze():
             continue  # 급행은 역을 건너뛰어서 뺀다
         at = datetime.strptime(r["recptnDt"], "%Y-%m-%d %H:%M:%S")
         key = (r["statnNm"], r["trainSttus"])
-        seen = first_seen.setdefault(r["trainNo"], {})
+        seen = first_seen.setdefault((at.date(), r["trainNo"]), {})
         if key not in seen or at < seen[key]:
             seen[key] = at
 

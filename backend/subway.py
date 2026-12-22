@@ -159,7 +159,7 @@ def gyeongui_arrivals() -> list[dict]:
     return sorted(result, key=lambda x: x["at"])
 
 
-# python subway.py 로 실행하면 지금 실제 데이터를 출력해 본다 (확인용)
+# uv run python subway.py 로 실행하면 지금 실제 데이터를 출력해 본다 (확인용)
 if __name__ == "__main__":
     now = datetime.now(KST)
     upcoming = [x for x in line5_arrivals(now) if x >= now][:5]  # 지금 이후 5대만

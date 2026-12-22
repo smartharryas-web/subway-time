@@ -1,0 +1,29 @@
+body { margin: 0; font-family: -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+       background: #f4f5f7; color: #1d1f23; }
+.wrap { max-width: 480px; margin: 0 auto; padding: 20px 16px 40px; }
+.title { font-size: 15px; color: #6b7280; margin: 4px 4px 14px; }
+
+/* 목록의 한 줄(카드) */
+.card { display: flex; align-items: center; justify-content: space-between;
+        background: #fff; border-radius: 14px; padding: 16px 18px; margin-bottom: 10px;
+        box-shadow: 0 1px 2px rgba(0,0,0,.06); cursor: pointer; }
+.card .time { font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.card .sub  { font-size: 13px; color: #6b7280; margin-top: 2px; }
+.card.first .time { font-size: 40px; }          /* 가장 빠른 계획은 더 크게 */
+.card.past { opacity: .45; }                    /* 지나간 시각은 흐리게 */
+
+/* 촉박 / 적당 / 여유 표시 */
+.badge { font-size: 14px; font-weight: 700; padding: 6px 12px; border-radius: 999px; }
+.촉박 { background: #fde8e8; color: #c81e1e; }
+.적당 { background: #def7ec; color: #046c4e; }
+.여유 { background: #e1effe; color: #1a56db; }
+
+.empty { text-align: center; font-size: 64px; font-weight: 700; margin-top: 30vh; }
+
+/* 상세 화면 */
+.back { font-size: 15px; color: #6b7280; padding: 4px; cursor: pointer; display: inline-block; }
+.detail { background: #fff; border-radius: 16px; padding: 22px 20px; margin-top: 12px;
+          box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+.detail .big { font-size: 44px; font-weight: 700; margin: 4px 0 18px; }
+.row { font-size: 17px; line-height: 1.5; padding: 10px 0; border-top: 1px solid #eef0f3; }
+.row .hint { color: #6b7280; font-size: 14px; }

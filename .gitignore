@@ -4,3 +4,8 @@
 .venv/
 __pycache__/
 data/
+# 화면(Vite)
+node_modules/
+dist/
+# 테스트가 만드는 임시 폴더
+.pytest_cache/

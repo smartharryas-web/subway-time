@@ -1,5 +1,5 @@
 # 계산 규칙(calculator.py)이 맞게 동작하는지 확인하는 테스트.
-# 실행: python test_calc.py   (API를 부르지 않으니 키가 없어도 된다)
+# 실행(backend 폴더에서): uv run pytest   (API를 부르지 않으니 키가 없어도 된다)
 
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -76,12 +76,3 @@ def test_nothing():
     # 막차 이후 등 열차가 없으면 빈 목록 → 화면 --:--
     r = build_plans(t("22:00"), [], [])
     assert r == {"past": None, "upcoming": []}, r
-
-
-if __name__ == "__main__":
-    tests = [test_basic, test_levels, test_list_and_past, test_long_wait_excluded,
-             test_all_over_limit_keep_shortest, test_only_within_60min, test_nothing]
-    for test in tests:
-        test()
-        print("통과:", test.__name__)
-    print(f"테스트 {len(tests)}개 모두 통과")

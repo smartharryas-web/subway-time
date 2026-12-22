@@ -1,0 +1,40 @@
+// 언제 나가야 하는지 알려 주는 문장
+function walkText(plan) {
+  if (plan.is_past) return `${-plan.leave_in_min}분 전(${plan.leave_at})에 나갔어야 해요`
+  if (plan.leave_in_min === 0) return `지금(${plan.leave_at}) 나가세요`
+  return `지금부터 ${plan.leave_in_min}분 뒤(${plan.leave_at})에 나가세요`
+}
+
+// 경의중앙선 열차가 지금 어디 있는지
+function whereText(plan) {
+  if (plan.gyeongui_stops_away === 0) return '지금 왕십리에 있음'
+  return `현재 ${plan.gyeongui_stops_away}정거장 전 · ${plan.gyeongui_station}`
+}
+
+// 카드를 누르면 나오는 상세 화면
+function PlanDetail({ plan, onBack }) {
+  return (
+    <div>
+      <span className="back" onClick={onBack}>
+        ← 목록
+      </span>
+      <div className="detail">
+        <span className={`badge ${plan.level}`}>환승 {plan.level}</span>
+        <div className="big">{plan.leave_at}</div>
+        <div className="row">🚶 {walkText(plan)}</div>
+        <div className="row">
+          🚇 5호선 장한평 {plan.line5_at_jangpyeong} → 왕십리 {plan.line5_at_wangsimni}
+        </div>
+        <div className="row">
+          🚆 경의중앙선 왕십리 {plan.gyeongui_at_wangsimni}{' '}
+          <span className="hint">({whereText(plan)})</span>
+        </div>
+        <div className="row">
+          ⏱ 예상 대기: 5호선 {plan.wait_line5_min}분 · 경의중앙선 {plan.wait_gyeongui_min}분
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export default PlanDetail
