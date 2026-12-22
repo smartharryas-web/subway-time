@@ -21,7 +21,7 @@ def transfer_level(wait_min: float) -> str:
 def make_combos(line5: list[datetime], gyeongui: list[dict]) -> list[dict]:
     """경의중앙선 열차마다 '가장 덜 기다리는 5호선'을 짝지어 조합(출발 계획)을 만든다.
 
-    line5:    5호선 장한평 도착 시각들 (시간표)
+    line5:    5호선 장한평 도착 예상 시각들
     gyeongui: [{"at": 왕십리 도착 시각, "station": 지금 역, "stops_away": 정거장 수}, ...]
     """
     ride = timedelta(minutes=config.LINE5_RIDE_MIN)          # 5호선 이동 6분
