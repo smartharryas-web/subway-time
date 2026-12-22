@@ -9,3 +9,6 @@ node_modules/
 dist/
 # 테스트가 만드는 임시 폴더
 .pytest_cache/
+
+HANDOFF.md
+HANDOFF_SUB.md
