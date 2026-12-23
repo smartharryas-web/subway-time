@@ -76,6 +76,8 @@ def to_json(c: dict, now: datetime, is_past: bool) -> dict:
         "gyeongui_station": c["gyeongui"]["station"],
         "gyeongui_stops_away": c["gyeongui"]["stops_away"],
         "gyeongui_train_no": c["gyeongui"].get("train_no"),  # 열차 번호: 화면이 "어떤 계획을 열었는지" 기억할 때 쓴다
+        "gyeongui_status": c["gyeongui"].get("status", "live"),  # live 실시간 / timetable 시간표 / unknown 확인 안 됨
+        "gyeongui_delay_min": c["gyeongui"].get("delay_min"),    # 시간표보다 늦은 분 (모르면 None)
         "wait_line5_min": config.BUFFER_MIN,       # 여유 1분 = 장한평 승강장에서 기다리는 시간
         "wait_gyeongui_min": wait_g,
         "level": transfer_level(c["wait"].total_seconds() / 60),
@@ -87,8 +89,7 @@ def build_plans(now: datetime, line5: list[datetime], gyeongui: list[dict]) -> d
     """화면에 보여 줄 출발 계획 목록을 만든다.
 
     past:     이미 지나간 시각 중 가장 최근의 좋은 계획 1개 (뛰면 탈 수도 있으니까)
-    upcoming: 오늘 앞으로 나갈 수 있는 좋은 계획 전부 (빠른 순)
-              단, 실시간 위치에 보이는 열차까지만 계산할 수 있다
+    upcoming: 오늘 앞으로 나갈 수 있는 좋은 계획 전부, 막차까지 (빠른 순)
     """
     combos = make_combos(line5, gyeongui)
 

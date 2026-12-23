@@ -1,14 +1,19 @@
+import { duration } from '../words.js'
+
 // 언제 나가야 하는지 알려 주는 문장
 function walkText(plan) {
   if (plan.is_past) return `${-plan.leave_in_min}분 전(${plan.leave_at})에 나갔어야 해요`
   if (plan.leave_in_min === 0) return `지금(${plan.leave_at}) 나가세요`
-  return `지금부터 ${plan.leave_in_min}분 뒤(${plan.leave_at})에 나가세요`
+  return `지금부터 ${duration(plan.leave_in_min)} 뒤(${plan.leave_at})에 나가세요`
 }
 
 // 경의중앙선 열차가 지금 어디 있는지
 function whereText(plan) {
+  if (plan.gyeongui_status === 'timetable') return '시간표 기준 · 아직 출발 전이라 지연을 몰라요'
+  if (plan.gyeongui_status === 'unknown') return '확인 안 됨 · 늦거나 안 올 수 있어요'
   if (plan.gyeongui_stops_away === 0) return '지금 왕십리에 있음'
-  return `현재 ${plan.gyeongui_stops_away}정거장 전 · ${plan.gyeongui_station}`
+  const late = plan.gyeongui_delay_min > 0 ? ` · ${plan.gyeongui_delay_min}분 지연` : ''
+  return `현재 ${plan.gyeongui_stops_away}정거장 전 · ${plan.gyeongui_station}${late}`
 }
 
 // 카드를 누르면 나오는 상세 화면

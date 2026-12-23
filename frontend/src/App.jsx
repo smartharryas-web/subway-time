@@ -48,6 +48,9 @@ function App() {
   return (
     <div className="wrap">
       <div className="title">장한평 → 이촌 · 언제 나갈까</div>
+      {data.delay_min > 0 && (
+        <div className="delay">지금 경의중앙선 평균 {data.delay_min}분 지연</div>
+      )}
       {toList(data).map((plan) => (
         <PlanCard
           key={plan.gyeongui_train_no}

@@ -11,15 +11,18 @@ from fastapi.testclient import TestClient
 import config
 import main
 import subway
+import timetable
 from calculator import build_plans
 
 NOW = datetime(2026, 12, 22, 20, 0, tzinfo=subway.KST)
 
 
 @pytest.fixture(autouse=True)
-def empty_cache():
-    """테스트끼리 저장된 열차가 섞이지 않게, 매번 캐시를 비우고 시작한다."""
+def clean_start(monkeypatch):
+    """매번 캐시와 시간표를 비우고 시작한다. 시간표가 필요한 테스트는 직접 넣는다."""
     subway._cache.clear()
+    monkeypatch.setattr(timetable, "line5_today", lambda now: {})
+    monkeypatch.setattr(timetable, "gyeongui_today", lambda now: {})
 
 
 def train(station, status="1", end="방화", updn="0", at="20:00:00"):
@@ -69,7 +72,7 @@ def test_past_plan_stays_until_gyeongui_leaves(monkeypatch):
         monkeypatch.setattr(subway, "fetch_positions",
                             lambda line: [line5_train if line == "5호선" else gyeongui_train])
         now = datetime.strptime(f"2026-12-22 {hhmm}", "%Y-%m-%d %H:%M").replace(tzinfo=subway.KST)
-        return build_plans(now, subway.line5_arrivals(now), subway.gyeongui_arrivals())
+        return build_plans(now, subway.line5_arrivals(now), subway.gyeongui_arrivals(now))
 
     # 20:00 5호선은 답십리(장한평을 19:58에 지남), 경의중앙선은 망우(20:11 왕십리 도착 예상)
     r = plans("20:00", train("답십리"), train("망우", end="문산"))
