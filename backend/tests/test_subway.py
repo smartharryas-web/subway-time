@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 import config
 import main
 import subway
+from calculator import build_plans
 
 NOW = datetime(2026, 12, 22, 20, 0, tzinfo=subway.KST)
 
@@ -49,10 +50,39 @@ def test_line5_both_branches(monkeypatch):
 
 def test_line5_skips_trains_we_cannot_take(monkeypatch):
     assert line5(monkeypatch,
-                 train("장한평", "2"),                      # 장한평을 이미 떠남
-                 train("답십리"),                           # 장한평을 이미 지나감
                  train("고덕", end="군자(능동)"),            # 장한평 전에 끝남
                  train("고덕", end="마천", updn="1")) == []  # 반대 방향
+
+
+def test_line5_already_passed(monkeypatch):
+    # 장한평을 지난 열차는 "몇 분 전에 지났는지"가 음수로 나온다
+    passed = config.LINE5_FROM_JANGHANPYEONG["답십리"]
+    assert line5(monkeypatch, train("장한평", "2")) == [-1]
+    assert line5(monkeypatch, train("답십리", "3")) == [-passed + 1]   # 답십리로 가는 중
+    assert line5(monkeypatch, train("답십리", "1")) == [-passed]
+    assert line5(monkeypatch, train("답십리", "2")) == [-passed - 1]   # 답십리도 떠남
+
+
+def test_past_plan_stays_until_gyeongui_leaves(monkeypatch):
+    def plans(hhmm, line5_train, gyeongui_train):
+        subway._cache.clear()
+        monkeypatch.setattr(subway, "fetch_positions",
+                            lambda line: [line5_train if line == "5호선" else gyeongui_train])
+        now = datetime.strptime(f"2026-12-22 {hhmm}", "%Y-%m-%d %H:%M").replace(tzinfo=subway.KST)
+        return build_plans(now, subway.line5_arrivals(now), subway.gyeongui_arrivals())
+
+    # 20:00 5호선은 답십리(장한평을 19:58에 지남), 경의중앙선은 망우(20:11 왕십리 도착 예상)
+    r = plans("20:00", train("답십리"), train("망우", end="문산"))
+    assert r["past"]["leave_at"] == "19:53" and r["past"]["line5_at_jangpyeong"] == "19:58", r
+    assert r["past"]["gyeongui_at_wangsimni"] == "20:11" and r["upcoming"] == [], r
+
+    # 20:11 경의중앙선이 왕십리에 서 있음 → 아직 남아 있다 (5호선은 청구까지 감)
+    r = plans("20:11", train("청구", at="20:09:30"), train("왕십리", "1", end="문산", at="20:11:00"))
+    assert r["past"]["leave_at"] == "19:53", r
+
+    # 20:12 경의중앙선이 왕십리를 떠남 → 이제 사라진다
+    r = plans("20:12", train("청구", at="20:09:30"), train("왕십리", "2", end="문산", at="20:12:00"))
+    assert r["past"] is None, r
 
 
 def test_line5_waiting_at_first_station(monkeypatch):

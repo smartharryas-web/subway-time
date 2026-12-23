@@ -88,7 +88,7 @@ def minutes_left(train: dict, target: str, table: dict) -> float | None:
         if train["trainSttus"] == "2":
             return None                          # 이미 출발함 → 못 탐
         return max(adjust, 0)                    # 진입·도착 중 → 0분, 앞 역을 막 떠남 → 1분
-    # 표에 없는 역이면 이미 target을 지나간 열차라서 뺀다. (예: 경의중앙선 응봉, 5호선 답십리)
+    # 표에 없는 역이면 이미 target을 지나간 열차라서 뺀다. (예: 경의중앙선 응봉)
     if station not in table:
         return None
     # target까지 못 가고 끝나는 열차(예: 경의중앙선 청량리행)는 뺀다. statnTnm = 종착역
@@ -98,13 +98,32 @@ def minutes_left(train: dict, target: str, table: dict) -> float | None:
     return max(table[station] + adjust, 0)
 
 
+def line5_minutes(train: dict) -> float | None:
+    """5호선 열차가 장한평에 오기까지 몇 분 남았는지. 이미 지났으면 음수, 해당 없으면 None.
+
+    예) 군자에 도착 → 2.5 (2.5분 뒤 도착)
+        답십리에 도착 → −2 (2분 전에 장한평을 지남)
+    """
+    station = station_name(train["statnNm"])
+    adjust = config.STATUS_ADJUST_MIN.get(train["trainSttus"], 0)
+    if station == config.LINE5_STATION and train["trainSttus"] == "2":
+        return adjust                            # 장한평을 막 떠남 → 약 1분 전에 도착했음
+    if station in config.LINE5_FROM_JANGHANPYEONG:
+        # 답십리 "전역출발"이면 아직 답십리에 닿기 전이라 덜 지났다 → −2 + 1 = −1분
+        return -config.LINE5_FROM_JANGHANPYEONG[station] + adjust
+    return minutes_left(train, config.LINE5_STATION, config.LINE5_TO_JANGHANPYEONG)
+
+
 def line5_arrivals(now: datetime) -> list[datetime]:
-    """장한평역에 들어올 5호선(방화행) 열차들의 도착 예상 시각. 예) [20:03:30, 20:10:12, ...]"""
+    """5호선(방화행) 열차들의 장한평 도착 시각. 예) [19:58:00, 20:03:30, 20:10:12, ...]
+
+    이미 장한평을 지난 열차도 넣는다. 그래야 지나간 계획이 목록에서 바로 사라지지 않는다.
+    """
     result = []
     for t in get_positions(config.LINE5_LINE_NAME):
         if t["updnLine"] != config.LINE5_POS_UPDN:
             continue
-        minutes = minutes_left(t, config.LINE5_STATION, config.LINE5_TO_JANGHANPYEONG)
+        minutes = line5_minutes(t)
         if minutes is None:
             continue
         start = received_at(t)

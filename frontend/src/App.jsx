@@ -42,7 +42,8 @@ function App() {
     )
   }
 
-  if (data.upcoming.length === 0) return <div className="empty">--:--</div>
+  // 앞으로의 계획도, 지난 계획도 없을 때만 --:--
+  if (toList(data).length === 0) return <div className="empty">--:--</div>
 
   return (
     <div className="wrap">
