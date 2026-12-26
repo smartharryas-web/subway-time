@@ -24,6 +24,7 @@ body { margin: 0; font-family: -apple-system, "Apple SD Gothic Neo", "Malgun Got
 .pace-wrong { font-size: 13px; color: #c81e1e; margin-top: 6px; }
 .go { display: block; width: 100%; margin-top: 16px; padding: 16px; border: 0; border-radius: 14px; cursor: pointer;
       background: #1d1f23; color: #fff; font: inherit; font-size: 17px; font-weight: 700; }
+.go:disabled { opacity: .4; }   /* 경로를 아직 못 받았을 때 */
 
 /* 목록의 한 줄(카드) */
 .card { display: flex; align-items: center; justify-content: space-between;

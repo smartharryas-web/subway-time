@@ -21,13 +21,16 @@ def simple(p: dict | None) -> dict | None:
     """응답의 계획 하나를, 응답 모양이 바뀌어도 비교할 수 있는 단순한 모양으로 바꾼다."""
     if p is None:
         return None
+    first, second = p["legs"]
+    [transfer] = p["transfers"]
+    assert p["total_transfer_min"] == transfer["transfer_min"]
     return {
         "leave": [p["leave_at"], p["leave_in_min"], p["is_past"]],
-        "first_train": [p["line5_at_jangpyeong"], p["line5_at_wangsimni"]],
-        "second_train": [p["gyeongui_at_wangsimni"], p["gyeongui_train_no"], p["gyeongui_status"],
-                         p["gyeongui_delay_min"], p["gyeongui_station"], p["gyeongui_stops_away"]],
-        "transfer": [p["transfer_walk_min"], p["wait_gyeongui_min"], p["transfer_min"], p["level"]],
-        "walk": [p["walk_to_station_min"], p["total_walk_min"], p["wait_line5_min"]],
+        "first_train": [first["board_at"], first["alight_at"]],
+        "second_train": [second["board_at"], second["train_no"], second["status"],
+                         second["delay_min"], second["station"], second["stops_away"]],
+        "transfer": [transfer["walk_min"], transfer["wait_min"], transfer["transfer_min"], p["level"]],
+        "walk": [p["walk_to_station_min"], p["total_walk_min"], p["buffer_min"]],
     }
 
 
@@ -46,7 +49,7 @@ def ask(case: dict, pace: int) -> dict:
         r = TestClient(main.app).get(f"/api/plans?pace={pace}").json()
     subway._cache.clear()
     return {"past": simple(r["past"]), "upcoming": [simple(p) for p in r["upcoming"]],
-            "delay_min": r["delay_min"], "levels": r["levels"],
+            "delay_min": r["delays"][-1]["delay_min"] if r["delays"] else None, "levels": r["levels"],
             "transfer_range": r["transfer_range"], "error": r["error"]}
 
 

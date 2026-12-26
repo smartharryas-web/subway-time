@@ -5,6 +5,7 @@ import PlanCard from './PlanCard.jsx'
 import PlanDetail from './PlanDetail.jsx'
 import TransferSlider from './TransferSlider.jsx'
 import { filterPlans, fitLimit, loadLimit, saveLimit } from '../transfer.js'
+import { lastLeg } from '../words.js'
 
 const REFRESH_MS = 30000 // 30초마다 새로 불러온다
 const FIRST_COUNT = 5 // 처음에 보여 줄 앞으로의 계획 수. 나머지는 "더보기"를 누르면 나온다
@@ -12,6 +13,11 @@ const FIRST_COUNT = 5 // 처음에 보여 줄 앞으로의 계획 수. 나머지
 // 지난 것 1개를 맨 위에, 그 아래 앞으로의 계획들
 function toList(data) {
   return [...(data.past ? [data.past] : []), ...data.upcoming]
+}
+
+// 계획을 구별하는 이름표: 마지막으로 타는 열차의 번호
+function planKey(plan) {
+  return lastLeg(plan).train_no
 }
 
 // 목록 화면과 상세 화면. 화면이 열려 있는 동안 30초마다 새로 불러온다
@@ -25,7 +31,7 @@ function PlanList({ route, pace, onBack }) {
   useEffect(() => {
     let stopped = false // 화면을 나가서 이 답이 필요 없어졌는지
     async function load() {
-      const next = await getPlans(pace)
+      const next = await getPlans(route.id, pace)
       if (stopped) return
       setData(next)
       if (next.transfer_range) {
@@ -38,7 +44,7 @@ function PlanList({ route, pace, onBack }) {
       setOpened(
         (prev) =>
           prev &&
-          (toList(next).find((p) => p.gyeongui_train_no === prev.gyeongui_train_no) ?? prev),
+          (toList(next).find((p) => planKey(p) === planKey(prev)) ?? prev),
       )
     }
     load() // 처음 한 번
@@ -48,7 +54,7 @@ function PlanList({ route, pace, onBack }) {
       stopped = true
       clearInterval(id)
     }
-  }, [pace])
+  }, [route.id, pace])
 
   // 막대 값이 바뀔 때마다 저장한다
   useEffect(() => saveLimit(limit), [limit])
@@ -102,12 +108,16 @@ function PlanList({ route, pace, onBack }) {
 
     return (
       <>
-        {data.delay_min > 0 && (
-          <div className="delay">지금 경의중앙선 평균 {data.delay_min}분 지연</div>
-        )}
+        {data.delays
+          .filter((d) => d.delay_min > 0)
+          .map((d) => (
+            <div className="delay" key={d.line}>
+              지금 {d.line} 평균 {d.delay_min}분 지연
+            </div>
+          ))}
         {toList({ ...data, upcoming: shown }).map((plan) => (
           <PlanCard
-            key={plan.gyeongui_train_no}
+            key={planKey(plan)}
             plan={plan}
             first={plan === upcoming[0]}
             onOpen={() => setOpened(plan)}

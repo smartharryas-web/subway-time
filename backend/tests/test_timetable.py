@@ -71,7 +71,8 @@ def test_line5_mix(monkeypatch):
         "5104": {"at": after(60), "start": "하남검단산"},   # 아직 출발 전 → 시간표
         "5106": {"at": after(5), "start": "하남검단산"},    # 이미 떠났어야 하는데 안 보임 → 뺀다
     })
-    assert subway.line5_arrivals(NOW) == [after(2.5), after(33), after(60)]
+    assert [(x["at"], x["status"]) for x in subway.line5_arrivals(NOW)] == [
+        (after(2.5), "live"), (after(33), "live"), (after(60), "timetable")]
 
 
 def test_time_after_midnight():

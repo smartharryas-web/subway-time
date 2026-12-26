@@ -13,6 +13,7 @@ import main
 import subway
 import timetable
 from calculator import build_plans
+from routes import ROUTES
 
 NOW = datetime(2026, 12, 22, 20, 0, tzinfo=subway.KST)
 
@@ -35,7 +36,7 @@ def line5(monkeypatch, *trains):
     """가짜 열차들을 넣고, 장한평 도착까지 남은 분을 돌려준다."""
     subway._cache.clear()
     monkeypatch.setattr(subway, "fetch_positions", lambda line: list(trains))
-    return [(a - NOW).total_seconds() / 60 for a in subway.line5_arrivals(NOW)]
+    return [(x["at"] - NOW).total_seconds() / 60 for x in subway.line5_arrivals(NOW)]
 
 
 def test_line5_uses_table_and_status(monkeypatch):
@@ -72,12 +73,12 @@ def test_past_plan_stays_until_gyeongui_leaves(monkeypatch):
         monkeypatch.setattr(subway, "fetch_positions",
                             lambda line: [line5_train if line == "5호선" else gyeongui_train])
         now = datetime.strptime(f"2026-12-22 {hhmm}", "%Y-%m-%d %H:%M").replace(tzinfo=subway.KST)
-        return build_plans(now, subway.line5_arrivals(now), subway.gyeongui_arrivals(now))
+        return build_plans(now, ROUTES[0], [subway.arrivals(leg, now) for leg in ROUTES[0]["legs"]])
 
     # 20:00 5호선은 답십리(장한평을 19:58에 지남), 경의중앙선은 망우(20:11 왕십리 도착 예상)
     r = plans("20:00", train("답십리"), train("망우", end="문산"))
-    assert r["past"]["leave_at"] == "19:53" and r["past"]["line5_at_jangpyeong"] == "19:58", r
-    assert r["past"]["gyeongui_at_wangsimni"] == "20:11" and r["upcoming"] == [], r
+    assert r["past"]["leave_at"] == "19:53" and r["past"]["legs"][0]["board_at"] == "19:58", r
+    assert r["past"]["legs"][1]["board_at"] == "20:11" and r["upcoming"] == [], r
 
     # 20:11 경의중앙선이 왕십리에 서 있음 → 아직 남아 있다 (5호선은 청구까지 감)
     r = plans("20:11", train("청구", at="20:09:30"), train("왕십리", "1", end="문산", at="20:11:00"))
@@ -145,9 +146,10 @@ def test_error_is_not_cached(monkeypatch):
 def test_api_pace(monkeypatch):
     # 한 시간 뒤에 5호선, 그 17분 뒤에 경의중앙선이 온다고 하자
     line5_at = datetime.now(subway.KST).replace(second=0, microsecond=0) + timedelta(minutes=60)
-    gyeongui = {"at": line5_at + timedelta(minutes=17), "station": "회기", "stops_away": 2,
-                "train_no": "5142", "status": "live", "delay_min": 0}
-    monkeypatch.setattr(subway, "line5_arrivals", lambda now: [line5_at])
+    line5_train = {"at": line5_at, "station": "군자", "stops_away": None,
+                   "train_no": "5000", "status": "live", "delay_min": None}
+    gyeongui = {**line5_train, "at": line5_at + timedelta(minutes=17), "train_no": "5142"}
+    monkeypatch.setattr(subway, "line5_arrivals", lambda now: [line5_train])
     monkeypatch.setattr(subway, "gyeongui_arrivals", lambda now: [gyeongui])
     client = TestClient(main.app)
 
@@ -180,3 +182,33 @@ def test_api_sends_rules(monkeypatch):
     monkeypatch.setattr(subway, "gyeongui_arrivals", fail)
     r = TestClient(main.app).get("/api/plans?pace=12").json()
     assert (r["error"], r["levels"], r["transfer_range"]) == (True, rules, transfer_range)
+
+
+def test_api_route(monkeypatch):
+    monkeypatch.setattr(subway, "fetch_positions", lambda line: [])
+    client = TestClient(main.app)
+    assert client.get("/api/routes").json() == [{"id": "janghanpyeong-ichon", "from": "장한평", "to": "이촌"}]
+
+    # route가 없으면 지금 경로를 쓴다. 없는 id면 404
+    without = client.get("/api/plans").json()
+    assert client.get("/api/plans?route=janghanpyeong-ichon&pace=10").json() == without
+    assert client.get("/api/plans?route=nowhere").status_code == 404
+
+
+def test_every_leg_has_trains_in_same_shape(monkeypatch):
+    # routes.py의 모든 구간은 도착 시각을 계산할 수 있어야 하고, 노선이 달라도 결과 모양이 같아야 한다
+    trains = [train("군자(능동)"), train("망우", end="문산")]
+    monkeypatch.setattr(subway, "fetch_positions", lambda line: trains)
+    keys = {"at", "train_no", "status", "delay_min", "station", "stops_away"}
+    for route in ROUTES:
+        for leg in route["legs"]:
+            found = subway.arrivals(leg, NOW)
+            assert found and all(x.keys() == keys for x in found), leg
+
+
+def test_unknown_leg_is_refused():
+    # 소요시간 표가 없는 역이나 방향이면 분명한 오류를 낸다
+    leg = ROUTES[0]["legs"][0]
+    for change in ({"line": "2호선"}, {"board": "군자"}, {"direction": "1"}):
+        with pytest.raises(ValueError, match="계산할 수 없는 구간"):
+            subway.arrivals({**leg, **change}, NOW)

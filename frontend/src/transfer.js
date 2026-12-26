@@ -27,7 +27,7 @@ export function fitLimit(limit, range) {
   return limit
 }
 
-// 환승 시간이 limit 이하인 계획만 남긴다. 카드에 보이는 "환승 N분"과 같은 값으로 비교한다
+// 환승 시간이 limit 이하인 계획만 남긴다. 카드에 보이는 "총 환승 시간"과 같은 값으로 비교한다
 export function filterPlans(plans, limit) {
-  return limit === null ? plans : plans.filter((p) => p.transfer_min <= limit)
+  return limit === null ? plans : plans.filter((p) => p.total_transfer_min <= limit)
 }

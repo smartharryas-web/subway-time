@@ -116,8 +116,8 @@ def line5_minutes(train: dict) -> float | None:
     return minutes_left(train, config.LINE5_STATION, config.LINE5_TO_JANGHANPYEONG)
 
 
-def line5_arrivals(now: datetime) -> list[datetime]:
-    """5호선(방화행) 열차들의 장한평 도착 시각, 오늘 막차까지. 예) [19:58:00, 20:03:30, 20:10:12, ...]
+def line5_arrivals(now: datetime) -> list[dict]:
+    """장한평역에 오는 5호선(방화행) 열차 목록, 오늘 막차까지. 열차 하나의 모양은 arrivals 설명 참고.
 
     이미 장한평을 지난 열차도 넣는다. 그래야 지나간 계획이 목록에서 바로 사라지지 않는다.
     """
@@ -138,7 +138,9 @@ def line5_arrivals(now: datetime) -> list[datetime]:
             arrive = max(arrive, now + timedelta(minutes=minutes))
             if t["trainNo"] in planned:
                 arrive = max(arrive, planned[t["trainNo"]]["at"])
-        result.append(arrive)
+        # 5호선은 지연과 남은 정거장을 계산하지 않는다 → None
+        result.append({"at": arrive, "station": t["statnNm"], "stops_away": None, "train_no": t["trainNo"],
+                       "status": "live", "delay_min": None})
 
     # 아직 출발하지 않은 열차는 시간표대로 넣는다.
     # 이미 출발했어야 하는데 안 보이는 열차는, 없을 수도 있으니 뺀다.
@@ -146,8 +148,9 @@ def line5_arrivals(now: datetime) -> list[datetime]:
     for no, p in planned.items():
         ride = timedelta(minutes=config.LINE5_TO_JANGHANPYEONG.get(p["start"], 0))
         if no not in seen and p["at"] - ride + grace >= now:
-            result.append(p["at"])
-    return sorted(result)
+            result.append({"at": p["at"], "station": None, "stops_away": None, "train_no": no,
+                           "status": "timetable", "delay_min": None})
+    return sorted(result, key=lambda x: x["at"])
 
 
 def stops_away(station: str) -> int:
@@ -216,15 +219,36 @@ def gyeongui_arrivals(now: datetime) -> list[dict]:
     return sorted(result, key=lambda x: x["at"])
 
 
-def average_delay(gyeongui: list[dict]) -> int | None:
-    """지금 왕십리로 오는 중인 경의중앙선이 평균 몇 분 늦는지. 알 수 없으면 None."""
-    delays = [g["delay_min"] for g in gyeongui if g["delay_min"] is not None]
+def arrivals(leg: dict, now: datetime) -> list[dict]:
+    """경로의 구간(leg) 하나를 받아, 그 구간의 타는 역에 오는 열차 목록을 돌려준다.
+
+    노선마다 지연을 계산하는 방법이 달라서, 노선에 맞는 함수를 골라 부른다.
+    어느 함수든 열차 하나의 모양은 같다:
+        at          타는 역 도착 (예상) 시각
+        train_no    열차 번호. 예) "5142"
+        status      "live" 실시간 / "timetable" 시간표 / "unknown" 확인 안 됨
+        delay_min   시간표보다 몇 분 늦는지. 모르면 None
+        station     열차가 지금 있는 역. 모르면 None
+        stops_away  타는 역까지 남은 정거장 수. 모르면 None
+    """
+    place = (leg["line"], leg["board"], leg["direction"])
+    if place == (config.LINE5_LINE_NAME, config.LINE5_STATION, config.LINE5_POS_UPDN):
+        return line5_arrivals(now)
+    if place == (config.GYEONGUI_LINE_NAME, config.GYEONGUI_STATION, config.GYEONGUI_POS_UPDN):
+        return gyeongui_arrivals(now)
+    # 소요시간 표가 없는 역이나 방향이면, 틀린 시각을 보여 주지 않고 멈춘다
+    raise ValueError(f"도착 시각을 계산할 수 없는 구간입니다: {place}")
+
+
+def average_delay(trains: list[dict]) -> int | None:
+    """지금 오는 중인 열차들이 평균 몇 분 늦는지. 알 수 없으면 None."""
+    delays = [t["delay_min"] for t in trains if t["delay_min"] is not None]
     return round(sum(delays) / len(delays)) if delays else None
 
 
 # uv run python subway.py 로 실행하면 지금 실제 데이터를 출력해 본다 (확인용)
 if __name__ == "__main__":
     now = datetime.now(KST)
-    print("5호선 장한평:", [x.strftime("%H:%M:%S") for x in line5_arrivals(now)])
+    print("5호선 장한평:", [x["at"].strftime("%H:%M:%S") for x in line5_arrivals(now)])
     print("경의중앙 왕십리:", [(g["at"].strftime("%H:%M:%S"), g["station"], g["stops_away"])
                             for g in gyeongui_arrivals(now)])

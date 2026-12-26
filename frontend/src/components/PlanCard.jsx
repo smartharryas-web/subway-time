@@ -1,4 +1,4 @@
-import { duration } from '../words.js'
+import { duration, lastLeg } from '../words.js'
 
 // "7분 뒤" / "지금" / "3분 전" 처럼 바꿔 주는 함수
 function inWords(min) {
@@ -7,18 +7,19 @@ function inWords(min) {
   return `${-min}분 전`
 }
 
-// 경의중앙선 시각을 얼마나 믿을 수 있는지
-function statusText(plan) {
-  if (plan.gyeongui_status === 'timetable') return ' · 시간표 기준'
-  if (plan.gyeongui_status === 'unknown') return ' · 확인 안 됨'
-  return plan.gyeongui_delay_min > 0 ? ` · ${plan.gyeongui_delay_min}분 지연` : ''
+// 열차 시각을 얼마나 믿을 수 있는지
+function statusText(leg) {
+  if (leg.status === 'timetable') return ' · 시간표 기준'
+  if (leg.status === 'unknown') return ' · 확인 안 됨'
+  return leg.delay_min > 0 ? ` · ${leg.delay_min}분 지연` : ''
 }
 
 // 목록의 카드 한 장
 function PlanCard({ plan, first, onOpen }) {
+  const leg = lastLeg(plan)
   const className =
     'card' + (plan.is_past ? ' past' : '') + (first ? ' first' : '') +
-    (plan.gyeongui_status === 'live' ? '' : ' planned')
+    (leg.status === 'live' ? '' : ' planned')
 
   return (
     <div className={className} onClick={onOpen}>
@@ -26,14 +27,14 @@ function PlanCard({ plan, first, onOpen }) {
         <div className="time">{plan.leave_at}</div>
         <div className="sub">{inWords(plan.leave_in_min)}</div>
         <div className="sub">
-          경의중앙 {plan.gyeongui_at_wangsimni}
-          {statusText(plan)}
+          {leg.line_short} {leg.board_at}
+          {statusText(leg)}
         </div>
       </div>
       <div className="side">
         <span className={`badge ${plan.level}`}>{plan.level}</span>
         <div className="transfer">
-          총 환승 시간 <b>{plan.transfer_min}분</b>
+          총 환승 시간 <b>{plan.total_transfer_min}분</b>
         </div>
       </div>
     </div>

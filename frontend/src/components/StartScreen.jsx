@@ -9,6 +9,7 @@ import {
 } from '../pace.js'
 
 // 처음 나오는 화면: 경로와 걸음 속도를 확인하고 목록으로 넘어간다
+// route가 null이면 아직 서버에서 경로를 받는 중이다
 // (나중에 출발·도착을 입력하는 화면이 된다)
 function StartScreen({ route, pace, onPaceChange, onStart }) {
   const [choosing, setChoosing] = useState(false) // [바꾸기]를 눌러 선택지를 펼쳤는지
@@ -62,9 +63,7 @@ function StartScreen({ route, pace, onPaceChange, onStart }) {
   return (
     <div className="start">
       <div className="title">언제 나갈까</div>
-      <div className="route">
-        {route.from} → {route.to}
-      </div>
+      <div className="route">{route ? `${route.from} → ${route.to}` : '…'}</div>
 
       <div className="pace">
         <div className="pace-now">
@@ -121,7 +120,7 @@ function StartScreen({ route, pace, onPaceChange, onStart }) {
         )}
       </div>
 
-      <button className="go" onClick={start}>
+      <button className="go" onClick={start} disabled={!route}>
         나갈 시각 보기
       </button>
     </div>
