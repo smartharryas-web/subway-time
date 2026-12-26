@@ -16,6 +16,10 @@ body { margin: 0; font-family: -apple-system, "Apple SD Gothic Neo", "Malgun Got
 .card.planned { background: #fafafa; box-shadow: none; border: 1px dashed #d1d5db; }  /* 시간표 기준: 아직 확정이 아님 */
 .card.past { opacity: .45; }                    /* 지나간 시각은 흐리게 */
 
+/* 더보기 / 접기 버튼 */
+.more { display: block; width: 100%; padding: 14px; border: 0; border-radius: 14px; cursor: pointer;
+        background: #e5e7eb; color: #374151; font: inherit; font-size: 15px; font-weight: 600; }
+
 /* 촉박 / 적당 / 여유 표시 */
 .badge { white-space: nowrap; flex-shrink: 0; font-size: 14px; font-weight: 700; padding: 6px 12px; border-radius: 999px; }
 .촉박 { background: #fde8e8; color: #c81e1e; }
