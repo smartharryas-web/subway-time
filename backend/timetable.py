@@ -41,11 +41,20 @@ def load() -> dict:
     return json.loads(FILE.read_text(encoding="utf-8"))
 
 
-def line5_today(now: datetime) -> dict[str, dict]:
-    """오늘 장한평에 오는 5호선(방화행). 예) {"5008": {"at": 05:33:40, "start": "군자"}, ...}"""
+def line_trains(line: str, now: datetime) -> dict[str, dict]:
+    """오늘 그 노선을 달리는 모든 열차. 시간표가 없는 노선이면 빈 dict.
+
+    예) {"5008": {"updn": "0", "stops": {"군자": 19890, "장한평": 20020, ..., "방화": 23980}}, ...}
+    updn  = 방향. 실시간 위치 API의 updnLine과 같다 ("0" 상행, "1" 하행)
+    stops = 지나는 역 → 도착 시각(운행 날짜 0시부터 몇 초). 달리는 순서대로. 첫 역만 출발 시각이다
+    """
+    saved = load().get("lines", {}).get(line)
+    if saved is None:
+        return {}
     day = service_day(now)
     tag = "3" if is_holiday(day) else "2" if day.weekday() == 5 else "1"
-    return {no: {"at": at(day, to_sec(time)), "start": start} for no, time, start in load()["line5"][tag]}
+    return {no: {"updn": updn, "stops": dict(zip(saved["routes"][route], times))}
+            for no, updn, route, times in saved["days"][tag]}
 
 
 def gyeongui_today(now: datetime) -> dict[str, dict]:

@@ -50,8 +50,9 @@ def plans(route: str = ROUTES[0]["id"],
         # 오류 내용(e)에는 인증키가 든 주소가 섞일 수 있어서, 오류 종류만 남긴다. 예) ConnectTimeout
         print("계산 실패:", type(e).__name__)
         return {"past": None, "upcoming": [], "delays": [], **rules, "error": True}
-    # 노선마다 지금 평균 몇 분 늦는지 (모르면 null)
-    delays = [{"line": leg["line"], "delay_min": subway.average_delay(t)} for leg, t in zip(found["legs"], trains)]
+    # 노선마다 지금 평균 몇 분 늦는지 (모르거나, 아직 화면에 보여 주지 않기로 한 노선이면 null)
+    delays = [{"line": leg["line"], "delay_min": subway.average_delay(t) if leg["show_delay"] else None}
+              for leg, t in zip(found["legs"], trains)]
     return {**result, "delays": delays, **rules, "error": False}
 
 

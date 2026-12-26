@@ -54,7 +54,8 @@ def make_combos(route: dict, trains: list[list[dict]], pace: int) -> list[dict]:
 
     route:  routes.py의 경로 하나
     trains: 구간마다 "타는 역에 오는 열차 목록". 구간 순서와 같다. 이미 지난 열차도 들어 있다
-            예) [[첫 구간 열차들], [두 번째 구간 열차들]], 열차 하나 = {"at": 도착 시각, "train_no": ..., ...}
+            예) [[첫 구간 열차들], [두 번째 구간 열차들]]
+            열차 하나 = {"at": 타는 역 시각, "alight_at": 내리는 역 시각, "train_no": ..., ...}
     pace:   걸음 속도 (walk_minutes 설명 참고)
     """
     check_route(route)
@@ -63,19 +64,18 @@ def make_combos(route: dict, trains: list[list[dict]], pace: int) -> list[dict]:
     walk_min = walk_minutes(route["walk_min"], pace)                           # 첫 역까지 걷기
     transfer_walk_min = walk_minutes(route["transfers"][0]["walk_min"], pace)  # 갈아타러 걷기
 
-    ride = timedelta(minutes=route["legs"][0]["ride_min"])   # 첫 열차로 환승역까지 이동
     transfer = timedelta(minutes=transfer_walk_min)
     walk = timedelta(minutes=walk_min)
     buffer = timedelta(minutes=config.BUFFER_MIN)            # 여유 1분
 
     combos = []
     for second in sorted(second_trains, key=lambda x: x["at"]):
-        must_arrive = second["at"] - ride - transfer   # 첫 열차가 타는 역에 이 시각까지 와야 환승이 된다
-        ok_trains = [x for x in first_trains if x["at"] <= must_arrive]
+        must_arrive = second["at"] - transfer          # 첫 열차가 환승역에 이 시각까지 와야 환승이 된다
+        ok_trains = [x for x in first_trains if x["alight_at"] <= must_arrive]
         if not ok_trains:
             continue
-        first = max(ok_trains, key=lambda x: x["at"])  # 마감 전 가장 늦은 열차 → 환승역에서 가장 덜 기다림
-        arrive = first["at"] + ride                    # 첫 열차가 환승역에 도착
+        first = max(ok_trains, key=lambda x: x["alight_at"])  # 마감 전 가장 늦은 열차 → 환승역에서 가장 덜 기다림
+        arrive = first["alight_at"]                    # 첫 열차가 환승역에 도착
         combos.append({
             "leave": first["at"] - buffer - walk,      # 나갈 시각
             "first": first,

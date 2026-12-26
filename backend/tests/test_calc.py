@@ -20,7 +20,7 @@ def t(hhmm: str) -> datetime:
 
 def g(hhmm: str) -> dict:
     """열차 하나 (테스트용). 열차 번호는 시각으로 만든다. 예) "22:34" → "T2234" """
-    return {"at": t(hhmm), "station": "마역", "stops_away": 2, "train_no": "T" + hhmm.replace(":", ""),
+    return {"at": t(hhmm), "alight_at": None, "station": "마역", "stops_away": 2, "train_no": "T" + hhmm.replace(":", ""),
             "status": "live", "delay_min": None}
 
 
@@ -28,18 +28,16 @@ def g(hhmm: str) -> dict:
 ROUTE = {
     "id": "test", "from": "가역", "to": "다역", "walk_min": 4,
     "legs": [
-        {"line": "1번 노선", "line_short": "1번", "icon": "A", "board": "가역", "alight": "나역",
-         "direction": "0", "ride_min": 6},
-        {"line": "2번 노선", "line_short": "2번", "icon": "B", "board": "나역", "alight": "다역",
-         "direction": "0", "ride_min": None},
+        {"line": "1번 노선", "line_short": "1번", "icon": "A", "board": "가역", "alight": "나역"},
+        {"line": "2번 노선", "line_short": "2번", "icon": "B", "board": "나역", "alight": "다역"},
     ],
     "transfers": [{"station": "나역", "walk_min": 5}],
 }
 
 
 def build_plans(now, first_times, second_trains, *pace):
-    """첫 구간은 시각만 적어도 되게 해 주는 도우미. 진짜 계산은 calculator.build_plans가 한다."""
-    first_trains = [{**g("00:00"), "at": at} for at in first_times]
+    """첫 구간은 시각만 적어도 되게 해 주는 도우미 (나역까지는 6분). 진짜 계산은 calculator.build_plans가 한다."""
+    first_trains = [{**g("00:00"), "at": at, "alight_at": at + timedelta(minutes=6)} for at in first_times]
     return calculator.build_plans(now, ROUTE, [first_trains, second_trains], *pace)
 
 
