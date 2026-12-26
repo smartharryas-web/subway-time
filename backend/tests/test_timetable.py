@@ -151,6 +151,14 @@ def test_make_line_groups_by_train():
     assert made["routes"] == [["화곡", "강동"], ["방화", "화곡", "강동"]]
     assert made["days"]["1"] == [["5003", "1", 0, [19800, 20040]], ["5001", "1", 1, [86280, 86460, 86700]]]
 
+    # 4호선 번호 앞의 K는 뗀다. 시각이 없는 빈 줄은 버린다. 떼었을 때 번호가 겹치면 멈춘다
+    k = rows("K4310", "1", ("안산", "24:00:00", "07:32:30"), ("금정", "07:55:00", "00:00:00"))
+    blank = {**k[0], "STATION_NM": "오이도", "ARRIVETIME": "00:00:00", "LEFTTIME": "24:00:00"}
+    more = rows("4002", "1", ("안산", "00:00:00", "08:00:00"), ("금정", "08:20:00", "08:20:30"), ("이촌", "08:50:00", "00:00:00"))
+    assert [t[0] for t in make_line({"1": [*k, blank, *more]})["days"]["1"]] == ["4310", "4002"]
+    with pytest.raises(RuntimeError, match="겹치는"):
+        make_line({"1": [*k, *rows("4310", "1", ("안산", "00:00:00", "09:00:00"), ("금정", "09:20:00", "00:00:00")), *more]})
+
     with pytest.raises(RuntimeError, match="역 순서"):   # 마지막 역이 빠진 채로 왔다
         make_line({"1": a[:-1]})
 
@@ -300,6 +308,35 @@ def test_real_gyeongui_last_train(monkeypatch):
     last = real(monkeypatch, "왕십리", "이촌", 23, "20:00", "경의중앙선")[-1]
     assert (last["train_no"], last["at"].strftime("%m-%d %H:%M:%S")) == ("5168", "12-24 00:12:30")
     assert real(monkeypatch, "왕십리", "이촌", 24, "03:30", "경의중앙선") == []
+
+
+# ── 저장된 진짜 4호선 시간표로 확인. 총신대입구는 실시간에 "총신대입구(이수)"로 나온다
+def test_real_line4(monkeypatch):
+    for board, alight in (("이촌", "총신대입구(이수)"), ("총신대입구(이수)", "이촌")):
+        for day in (23, 26, 25):   # 평일, 토요일, 공휴일
+            found = real(monkeypatch, board, alight, day, "04:30", "4호선")
+            assert len(found) > 150
+            assert all(5 <= (x["alight_at"] - x["at"]).total_seconds() / 60 <= 8 for x in found)
+
+
+def test_real_line4_last_stations(monkeypatch):
+    def who(board, alight):
+        return {x["train_no"] for x in real(monkeypatch, board, alight, 23, "04:30", "4호선")}
+    # 사당행은 이촌에서 타면 총신대입구까지는 가지만, 남태령부터는 못 간다. 오이도행은 끝까지 간다
+    isu, sadang, namtae, oido = (who("이촌", x) for x in ("총신대입구", "사당", "남태령", "오이도"))
+    assert isu == sadang and oido < namtae < sadang and len(sadang - namtae) > 80
+    # 반대로 총신대입구에서 타면, 진접까지 가는 열차는 불암산까지 가는 열차의 일부다
+    jinjeop, buram = who("총신대입구", "진접"), who("총신대입구", "불암산")
+    assert jinjeop < buram < who("총신대입구", "이촌") and len(buram - jinjeop) > 80
+
+
+def test_line4_live_train(monkeypatch):
+    # 12-26 22:28에 실제로 받은 모양. 시간표 번호는 K4677이고, 역 이름에 괄호가 붙어 있다
+    live = {"trainNo": "4677", "statnNm": "총신대입구(이수)", "statnTnm": "오이도", "trainSttus": "1",
+            "updnLine": "1", "recptnDt": "2026-12-26 22:27:44"}
+    now = datetime(2026, 12, 26, 22, 28, tzinfo=subway.KST)
+    [x] = [x for x in subway.arrivals({"line": "4호선", "board": "이촌", "alight": "총신대입구"}, now, [live]) if x["status"] == "live"]
+    assert x["alight_at"] == datetime(2026, 12, 26, 22, 27, 44, tzinfo=subway.KST) and x["gone"]
 
 
 def test_download_continues_where_it_stopped(monkeypatch, tmp_path):

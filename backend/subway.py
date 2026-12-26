@@ -138,7 +138,7 @@ def station_name(raw: str) -> str:
 
 
 def line_arrivals(line: str, board: str, alight: str, now: datetime, live: list[dict] | None) -> list[dict]:
-    """시간표를 저장해 둔 노선(지금은 5호선, 경의중앙선)에서, board에서 타 alight에서 내릴 수 있는 열차 목록. 오늘 막차까지.
+    """시간표를 저장해 둔 노선(지금은 4호선, 5호선, 경의중앙선)에서, board에서 타 alight에서 내릴 수 있는 열차 목록. 오늘 막차까지.
 
     방향은 시간표에서 저절로 정해진다: board를 먼저, alight를 나중에 지나는 열차만 고른다.
     그래서 alight 전에 끝나는 열차와 다른 갈래로 가는 열차도 함께 빠진다. 두 역 중 하나라도 서지 않는 급행도 뺀다.
@@ -228,7 +228,7 @@ def lateness(train: dict, ride: dict, day: date, now: datetime) -> timedelta | N
 def late_at(ride: dict, here: str, late: timedelta, target: str) -> timedelta:
     """here역에 late만큼 늦게 온 열차가, target역에는 얼마나 늦게 올지.
 
-    출발 시각을 모르는 노선(5호선)은 끝까지 똑같이 늦는다고 본다.
+    출발 시각을 모르는 노선(4호선, 5호선)은 끝까지 똑같이 늦는다고 본다.
     출발 시각을 아는 노선은 역을 하나씩 지나며 두 가지를 따진다.
       1) 오래 서는 역에서는 보통 시간(30초)만 서고 떠나 지연을 줄일 수 있다
          예) 5분 서는 역에 6분 늦게 옴 → 30초만 서고 떠남 → 1분 30초 늦음
