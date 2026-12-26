@@ -34,8 +34,29 @@ body { margin: 0; font-family: -apple-system, "Apple SD Gothic Neo", "Malgun Got
 .more { display: block; width: 100%; padding: 14px; border: 0; border-radius: 14px; cursor: pointer;
         background: #e5e7eb; color: #374151; font: inherit; font-size: 15px; font-weight: 600; }
 
+/* 환승 시간 막대: 화면 아래에 붙어 있고(sticky), 끝까지 내리면 목록 다음에 놓여서 카드나 버튼을 가리지 않는다 */
+.wrap.list { box-sizing: border-box; min-height: 100vh; min-height: 100dvh; padding-bottom: 0;
+             display: flex; flex-direction: column; }
+.card, .more { flex-shrink: 0; }
+.slider { position: sticky; bottom: 0; margin: auto -16px 0; padding: 10px 20px 12px; background: #fff;
+          border-top: 1px solid #e5e7eb; box-shadow: 0 -2px 8px rgba(0,0,0,.06); }
+.slider-label { font-size: 15px; font-weight: 700; text-align: center; }
+.slider-warning { font-size: 13px; color: #c81e1e; text-align: center; margin-bottom: 2px; }
+.slider-line { display: flex; align-items: center; gap: 12px; font-size: 13px; color: #6b7280; white-space: nowrap; }
+/* 손가락으로 잡기 쉽게: 누를 수 있는 높이 44px, 손잡이 30px */
+.slider input { flex: 1; min-width: 0; height: 44px; margin: 0; background: transparent; cursor: pointer;
+                appearance: none; -webkit-appearance: none; }
+.slider input::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: #d1d5db; }
+.slider input::-moz-range-track { height: 6px; border-radius: 3px; background: #d1d5db; }
+.slider input::-webkit-slider-thumb { -webkit-appearance: none; width: 30px; height: 30px; margin-top: -12px;
+                                      border: 3px solid #fff; border-radius: 50%; background: #1d1f23;
+                                      box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+.slider input::-moz-range-thumb { width: 24px; height: 24px; border: 3px solid #fff; border-radius: 50%;
+                                  background: #1d1f23; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+.none { text-align: center; font-size: 16px; color: #6b7280; padding: 36px 8px; word-break: keep-all; }
+
 /* 목록 아래의 등급 기준 안내 */
-.guide { font-size: 13px; line-height: 1.7; color: #6b7280; margin: 14px 4px 0; word-break: keep-all; }
+.guide { font-size: 13px; line-height: 1.7; color: #6b7280; margin: 14px 4px 20px; word-break: keep-all; }
 .guide span { white-space: nowrap; }   /* "적당 2~5분 미만"이 중간에서 꺾이지 않게 */
 
 /* 촉박 / 적당 / 여유 표시 */

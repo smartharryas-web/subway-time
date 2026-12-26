@@ -166,13 +166,16 @@ def test_api_walk(monkeypatch):
         assert client.get(f"/api/plans?walk={bad}").status_code == 422, bad
 
 
-def test_api_sends_level_rules(monkeypatch):
-    # 화면이 기준 숫자를 config.py에서 받아 쓰는지. 오류일 때도 보낸다
+def test_api_sends_rules(monkeypatch):
+    # 화면이 등급 기준과 막대 범위를 config.py에서 받아 쓰는지. 오류일 때도 보낸다
+    transfer_range = {"min": config.TRANSFER_MIN, "max": config.TRANSFER_MIN + config.MAX_TRANSFER_WAIT_MIN}
     rules = {"tight_under_min": config.TIGHT_UNDER_MIN, "relaxed_from_min": config.RELAXED_FROM_MIN}
     monkeypatch.setattr(subway, "fetch_positions", lambda line: [])
-    assert TestClient(main.app).get("/api/plans").json()["levels"] == rules
+    r = TestClient(main.app).get("/api/plans").json()
+    assert (r["error"], r["levels"], r["transfer_range"]) == (False, rules, transfer_range)
 
     def fail(now):
         raise ConnectionError
     monkeypatch.setattr(subway, "gyeongui_arrivals", fail)
-    assert TestClient(main.app).get("/api/plans").json()["levels"] == rules
+    r = TestClient(main.app).get("/api/plans").json()
+    assert (r["error"], r["levels"], r["transfer_range"]) == (True, rules, transfer_range)
