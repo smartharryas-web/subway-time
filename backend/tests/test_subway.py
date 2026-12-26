@@ -3,7 +3,7 @@
 
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -140,3 +140,27 @@ def test_error_is_not_cached(monkeypatch):
         subway.get_positions("5호선")
     monkeypatch.setattr(subway, "fetch_positions", lambda line: ["열차"])
     assert subway.get_positions("5호선") == ["열차"]   # 바로 다시 시도해서 성공
+
+
+def test_api_walk(monkeypatch):
+    # 한 시간 뒤에 5호선, 그 13분 뒤에 경의중앙선이 온다고 하자
+    line5_at = datetime.now(subway.KST).replace(second=0, microsecond=0) + timedelta(minutes=60)
+    gyeongui = {"at": line5_at + timedelta(minutes=13), "station": "회기", "stops_away": 2,
+                "train_no": "5142", "status": "live", "delay_min": 0}
+    monkeypatch.setattr(subway, "line5_arrivals", lambda now: [line5_at])
+    monkeypatch.setattr(subway, "gyeongui_arrivals", lambda now: [gyeongui])
+    client = TestClient(main.app)
+
+    def leave_at(query):
+        return client.get("/api/plans" + query).json()["upcoming"][0]["leave_at"]
+
+    def expected(walk):   # 여유 1분 + 도보
+        return (line5_at - timedelta(minutes=1 + walk)).strftime("%H:%M")
+
+    for walk in (1, 3, 4, 5, 30):
+        assert leave_at(f"?walk={walk}") == expected(walk)
+    assert leave_at("") == expected(4)   # 값이 없으면 4분
+
+    # 1~30분을 벗어나거나 숫자가 아니면 막는다
+    for bad in ("0", "31", "-5", "abc", "4.5", ""):
+        assert client.get(f"/api/plans?walk={bad}").status_code == 422, bad

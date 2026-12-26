@@ -2,9 +2,11 @@
 # 실행(backend 폴더에서): uv run fastapi dev
 
 from datetime import datetime
+from typing import Annotated
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Query
 
+import config
 import subway                       # ④ 서울시 API에서 가져오기 + 손질
 from calculator import build_plans  # ③ 계산 규칙
 
@@ -12,15 +14,18 @@ app = FastAPI()
 
 
 @app.get("/api/plans")
-def plans():
+def plans(walk: Annotated[int, Query(ge=config.WALK_LOWEST, le=config.WALK_HIGHEST)] = config.WALK_MIN):
     """출발 계획 목록. 예) {"past": {...}, "upcoming": [{...}, ...], "error": false}
+
+    walk = 도보 시간(분). 예) /api/plans?walk=5 → 5분 걸린다고 보고 계산. 없으면 4분
+    1~30을 벗어나거나 숫자가 아니면, FastAPI가 계산하기 전에 422 오류로 막는다. (ge = 이상, le = 이하)
     API 오류가 나면 빈 목록과 error: true → 화면은 --:--
     """
     now = datetime.now(subway.KST)
     try:
         # 두 노선 모두: 달리는 열차는 실시간 위치, 출발 전 열차는 시간표
         gyeongui = subway.gyeongui_arrivals(now)
-        result = build_plans(now, subway.line5_arrivals(now), gyeongui)
+        result = build_plans(now, subway.line5_arrivals(now), gyeongui, walk)
     except Exception as e:
         # 오류 내용(e)에는 인증키가 든 주소가 섞일 수 있어서, 오류 종류만 남긴다. 예) ConnectTimeout
         print("계산 실패:", type(e).__name__)

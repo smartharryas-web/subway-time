@@ -76,3 +76,16 @@ def test_nothing():
     # 막차 이후 등 열차가 없으면 빈 목록 → 화면 --:--
     r = build_plans(t("22:00"), [], [])
     assert r == {"past": None, "upcoming": []}, r
+
+
+def test_walk_time_moves_leave_time():
+    # 22:22 열차를 타는 계획. 1분 더 걸으면 1분 일찍 나가야 한다. 타는 열차와 기다림은 그대로다
+    def first(walk):
+        return build_plans(t("22:00"), LINE5, [g("22:34")], walk)["upcoming"][0]
+
+    assert [first(w)["leave_at"] for w in (3, 4, 5)] == ["22:18", "22:17", "22:16"]
+    for w in (3, 4, 5):
+        assert first(w)["line5_at_jangpyeong"] == "22:22" and first(w)["wait_gyeongui_min"] == 1
+
+    # 도보 시간을 주지 않으면 4분
+    assert build_plans(t("22:00"), LINE5, [g("22:34")])["upcoming"][0]["leave_at"] == "22:17"

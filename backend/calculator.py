@@ -18,15 +18,16 @@ def transfer_level(wait_min: float) -> str:
     return "여유"
 
 
-def make_combos(line5: list[datetime], gyeongui: list[dict]) -> list[dict]:
+def make_combos(line5: list[datetime], gyeongui: list[dict], walk_min: int = config.WALK_MIN) -> list[dict]:
     """경의중앙선 열차마다 '가장 덜 기다리는 5호선'을 짝지어 조합(출발 계획)을 만든다.
 
     line5:    5호선 장한평 도착 시각들 (이미 지난 열차도 들어 있다)
     gyeongui: [{"at": 왕십리 도착 시각, "station": 지금 역, "stops_away": 정거장 수}, ...]
+    walk_min: 캠퍼스에서 장한평 승강장까지 걷는 시간(분)
     """
     ride = timedelta(minutes=config.LINE5_RIDE_MIN)          # 5호선 이동 6분
     transfer = timedelta(minutes=config.TRANSFER_MIN)        # 환승 5분
-    walk = timedelta(minutes=config.WALK_MIN)                # 도보 4분
+    walk = timedelta(minutes=walk_min)                       # 도보 (기본 4분)
     buffer = timedelta(minutes=config.BUFFER_MIN)            # 여유 1분
 
     combos = []
@@ -85,13 +86,14 @@ def to_json(c: dict, now: datetime, is_past: bool) -> dict:
     }
 
 
-def build_plans(now: datetime, line5: list[datetime], gyeongui: list[dict]) -> dict:
+def build_plans(now: datetime, line5: list[datetime], gyeongui: list[dict],
+                walk_min: int = config.WALK_MIN) -> dict:
     """화면에 보여 줄 출발 계획 목록을 만든다.
 
     past:     이미 지나간 시각 중 가장 최근의 좋은 계획 1개 (뛰면 탈 수도 있으니까)
     upcoming: 오늘 앞으로 나갈 수 있는 좋은 계획 전부, 막차까지 (빠른 순)
     """
-    combos = make_combos(line5, gyeongui)
+    combos = make_combos(line5, gyeongui, walk_min)
 
     past = pick_good([c for c in combos if c["leave"] < now])
     upcoming = pick_good([c for c in combos if c["leave"] >= now])
