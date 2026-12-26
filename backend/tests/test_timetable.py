@@ -3,7 +3,9 @@
 from datetime import date, datetime, timedelta
 
 import pytest
+from fastapi.testclient import TestClient
 
+import main
 import subway
 import timetable
 import update_timetable
@@ -27,7 +29,7 @@ def gyeongui(monkeypatch):
         subway._cache.clear()
         monkeypatch.setattr(timetable, "gyeongui_today", lambda n: planned)
         monkeypatch.setattr(subway, "fetch_positions", lambda line: list(trains))
-        return subway.gyeongui_arrivals(now)
+        return subway.gyeongui_arrivals(now, subway.get_positions("경의중앙선"))
     return run
 
 
@@ -76,7 +78,7 @@ def test_line5_mix(monkeypatch):
         "5104": ride(38),    # 아직 출발 전 → 시간표
         "5106": ride(-17),   # 이미 떠났어야 하는데 안 보임 → 뺀다
     })
-    found = subway.line_arrivals("5호선", "장한평", "왕십리", NOW)
+    found = subway.line_arrivals("5호선", "장한평", "왕십리", NOW, subway.get_positions("5호선"))
     assert [(x["at"], x["status"], x["delay_min"]) for x in found] == [
         (after(2), "live", 2), (after(33), "timetable", None), (after(60), "timetable", None)]
 
@@ -129,11 +131,57 @@ def test_make_line_groups_by_train():
 
 
 # ── 저장된 진짜 5호선 시간표로 확인 (실시간 열차는 없다고 하자 → 아직 출발하지 않은 열차만 나온다)
+def fake_day(monkeypatch, hhmm, *failed, day=23):
+    """진짜 시간표로 그 시각의 /api/plans를 부른다. failed 노선은 실시간을 못 받고, 나머지는 운행 중인 열차가 없다고 하자"""
+    def fetch(line):
+        if line in failed:
+            raise subway.LiveError("ERROR-500", 60)
+        return []
+    subway._cache.clear()
+    monkeypatch.setattr(subway, "fetch_positions", fetch)
+    now = datetime.fromisoformat(f"2026-12-{day:02} {hhmm}").replace(tzinfo=subway.KST)
+    monkeypatch.setattr(main, "datetime", type("Clock", (), {"now": staticmethod(lambda tz: now)}))
+    r = TestClient(main.app).get("/api/plans").json()
+    assert r["error"] is False
+    return r
+
+
+def test_one_line_fails(monkeypatch):
+    # 5호선만 실패 → 5호선만 시간표. 경의중앙선은 받은 대로 "안 보임(unknown)"이다
+    r = fake_day(monkeypatch, "18:00", "5호선")
+    assert r["live_failed"] == ["5호선"]
+    first, second = r["upcoming"][0]["legs"]
+    assert (first["status"], first["delay_min"], second["status"]) == ("no_live", None, "unknown")
+
+    # 경의중앙선만 실패
+    r = fake_day(monkeypatch, "18:00", "경의중앙선")
+    assert r["live_failed"] == ["경의중앙선"]
+    assert {p["legs"][1]["status"] for p in r["upcoming"]} == {"no_live", "timetable"}
+    assert all(p["legs"][0]["status"] == "timetable" for p in r["upcoming"])   # 5호선은 안 보이는 열차를 뺀 그대로
+    assert [d["delay_min"] for d in r["delays"]] == [None, None]
+
+
+def test_both_lines_fail(monkeypatch):
+    r = fake_day(monkeypatch, "18:00", "5호선", "경의중앙선")
+    assert r["live_failed"] == ["5호선", "경의중앙선"] and r["past"]
+    legs = [leg for p in r["upcoming"] for leg in p["legs"]]
+    assert {leg["status"] for leg in legs} == {"no_live", "timetable"}
+    assert all(leg["delay_min"] is None for leg in legs) and [d["delay_min"] for d in r["delays"]] == [None, None]
+
+
+def test_before_dawn(monkeypatch):
+    # 운행이 끝난 새벽: 열차가 없다고 받든, 실시간을 못 받든 빈 목록이다. 끝난 열차가 되살아나면 안 된다
+    ok, failed = fake_day(monkeypatch, "03:00", day=24), fake_day(monkeypatch, "03:00", "5호선", "경의중앙선", day=24)
+    for r in (ok, failed):
+        assert (r["past"], r["upcoming"]) == (None, [])
+    assert (ok["live_failed"], failed["live_failed"]) == ([], ["5호선", "경의중앙선"])
+
+
 def real(monkeypatch, board, alight, day, hhmm):
     subway._cache.clear()
     monkeypatch.setattr(subway, "fetch_positions", lambda line: [])
     now = datetime.fromisoformat(f"2026-12-{day:02} {hhmm}").replace(tzinfo=subway.KST)
-    return subway.arrivals({"line": "5호선", "board": board, "alight": alight}, now)
+    return subway.arrivals({"line": "5호선", "board": board, "alight": alight}, now, subway.get_positions("5호선"))
 
 
 @pytest.mark.parametrize("board, alight, minutes", [

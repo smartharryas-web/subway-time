@@ -11,6 +11,7 @@ function walkText(plan) {
 // 갈아탈 열차가 지금 어디 있는지
 function whereText(leg) {
   if (leg.status === 'timetable') return '시간표 기준 · 아직 출발 전이라 지연을 몰라요'
+  if (leg.status === 'no_live') return '시간표 기준 · 실시간 정보를 못 받아 지연을 몰라요'
   if (leg.status === 'unknown') return '확인 안 됨 · 늦거나 안 올 수 있어요'
   if (leg.stops_away === 0) return `지금 ${leg.board}에 있음`
   const late = leg.delay_min > 0 ? ` · ${leg.delay_min}분 지연` : ''
@@ -26,6 +27,7 @@ function LegRow({ leg, isFirst, bufferMin }) {
       {isFirst ? (
         <div className="hint">
           {leg.board}역 여유 {bufferMin}분
+          {leg.status === 'no_live' && ` · ${whereText(leg)}`}
         </div>
       ) : (
         <>

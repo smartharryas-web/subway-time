@@ -20,7 +20,7 @@ function planKey(plan) {
   return lastLeg(plan).train_no
 }
 
-// 목록 화면과 상세 화면. 화면이 열려 있는 동안 30초마다 새로 불러온다
+// 목록 화면과 상세 화면. 화면이 보이는 동안 30초마다 새로 불러온다
 function PlanList({ route, pace, onBack }) {
   const [data, setData] = useState(null) // 서버에서 받은 계획 목록
   const [opened, setOpened] = useState(null) // 열어 본 계획 (마지막으로 받은 내용을 그대로 보관)
@@ -29,10 +29,12 @@ function PlanList({ route, pace, onBack }) {
   const [range, setRange] = useState(null) // 막대 범위. 서버 연결이 잠깐 끊겨도 막대가 남게 따로 기억한다
 
   useEffect(() => {
-    let stopped = false // 화면을 나가서 이 답이 필요 없어졌는지
+    let lastAsk = 0 // 몇 번째로 물어봤는지. 화면을 나가면 -1
+    let timer = null
     async function load() {
+      const ask = ++lastAsk
       const next = await getPlans(route.id, pace)
-      if (stopped) return
+      if (ask !== lastAsk) return // 화면을 나갔거나, 더 나중에 물어본 것이 있으면 이 답은 버린다
       setData(next)
       if (next.transfer_range) {
         setRange(next.transfer_range)
@@ -47,12 +49,20 @@ function PlanList({ route, pace, onBack }) {
           (toList(next).find((p) => planKey(p) === planKey(prev)) ?? prev),
       )
     }
-    load() // 처음 한 번
-    const id = setInterval(load, REFRESH_MS)
+    // 다른 탭이나 앱으로 가면(hidden) 멈추고, 돌아오면 바로 한 번 부른 뒤 다시 30초마다 부른다
+    function startOrStop() {
+      clearInterval(timer)
+      if (document.hidden) return
+      load()
+      timer = setInterval(load, REFRESH_MS)
+    }
+    startOrStop() // 처음 한 번
+    document.addEventListener('visibilitychange', startOrStop)
     return () => {
       // 화면을 나가면 정리
-      stopped = true
-      clearInterval(id)
+      lastAsk = -1
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', startOrStop)
     }
   }, [route.id, pace])
 
@@ -108,6 +118,11 @@ function PlanList({ route, pace, onBack }) {
 
     return (
       <>
+        {data.live_failed.length > 0 && (
+          <div className="notice">
+            {data.live_failed.join(', ')} 실시간 정보를 못 받아 시간표로 보여 드려요
+          </div>
+        )}
         {data.delays
           .filter((d) => d.delay_min > 0)
           .map((d) => (

@@ -9,7 +9,7 @@ function inWords(min) {
 
 // 열차 시각을 얼마나 믿을 수 있는지
 function statusText(leg) {
-  if (leg.status === 'timetable') return ' · 시간표 기준'
+  if (leg.status === 'timetable' || leg.status === 'no_live') return ' · 시간표 기준'
   if (leg.status === 'unknown') return ' · 확인 안 됨'
   return leg.delay_min > 0 ? ` · ${leg.delay_min}분 지연` : ''
 }

@@ -33,7 +33,8 @@ def plans(route: str = ROUTES[0]["id"],
     route = 경로 id (routes.py). 없으면 첫 번째 경로. 모르는 id면 404 오류 (404 = 찾는 것이 없음)
     pace  = 걸음 속도: 보통 10분 걸리는 길을 몇 분에 걷는지. 예) /api/plans?pace=12 → 느린 걸음. 없으면 10
     5~20을 벗어나거나 숫자가 아니면, FastAPI가 계산하기 전에 422 오류로 막는다. (ge = 이상, le = 이하)
-    API 오류가 나면 빈 목록과 error: true → 화면은 --:--
+    실시간을 받지 못한 노선은 시간표로 계산하고 live_failed에 적는다.
+    계산할 수 없으면(시간표가 없는 구간 등) 빈 목록과 error: true → 화면은 --:--
     """
     found = find_route(route)
     if found is None:
@@ -43,17 +44,21 @@ def plans(route: str = ROUTES[0]["id"],
     # 등급 기준과 막대 범위는 오류일 때도 보낸다. 막대로 거르는 일은 화면이 한다
     rules = {"levels": LEVELS, "transfer_range": transfer_range(found, pace)}
     try:
-        # 구간마다 타는 역에 오는 열차들. 달리는 열차는 실시간 위치, 출발 전 열차는 시간표
-        trains = [subway.arrivals(leg, now) for leg in found["legs"]]
+        # 노선마다 실시간 위치. 받지 못한 노선은 None
+        live = {line: subway.get_positions(line) for line in dict.fromkeys(leg["line"] for leg in found["legs"])}
+        # 구간마다 타는 역에 오는 열차들. 달리는 열차는 실시간 위치, 출발 전 열차와 실시간을 못 받은 노선은 시간표
+        trains = [subway.arrivals(leg, now, live[leg["line"]]) for leg in found["legs"]]
         result = build_plans(now, found, trains, pace)
     except Exception as e:
         # 오류 내용(e)에는 인증키가 든 주소가 섞일 수 있어서, 오류 종류만 남긴다. 예) ConnectTimeout
         print("계산 실패:", type(e).__name__)
-        return {"past": None, "upcoming": [], "delays": [], **rules, "error": True}
+        return {"past": None, "upcoming": [], "delays": [], "live_failed": [], **rules, "error": True}
     # 노선마다 지금 평균 몇 분 늦는지 (모르거나, 아직 화면에 보여 주지 않기로 한 노선이면 null)
     delays = [{"line": leg["line"], "delay_min": subway.average_delay(t) if leg["show_delay"] else None}
               for leg, t in zip(found["legs"], trains)]
-    return {**result, "delays": delays, **rules, "error": False}
+    # 실시간을 받지 못해 시간표로 보여 주는 노선들. 예) ["5호선"]. 모두 받았으면 빈 목록
+    live_failed = [line for line, rows in live.items() if rows is None]
+    return {**result, "delays": delays, "live_failed": live_failed, **rules, "error": False}
 
 
 # ─────────────────────────────────────────────
