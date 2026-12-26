@@ -24,15 +24,18 @@ function PlanCard({ plan, first, onOpen }) {
     <div className={className} onClick={onOpen}>
       <div>
         <div className="time">{plan.leave_at}</div>
-        <div className="sub">
-          {inWords(plan.leave_in_min)} · 환승 {plan.transfer_min}분
-        </div>
+        <div className="sub">{inWords(plan.leave_in_min)}</div>
         <div className="sub">
           경의중앙 {plan.gyeongui_at_wangsimni}
           {statusText(plan)}
         </div>
       </div>
-      <span className={`badge ${plan.level}`}>{plan.level}</span>
+      <div className="side">
+        <span className={`badge ${plan.level}`}>{plan.level}</span>
+        <div className="transfer">
+          총 환승 시간 <b>{plan.transfer_min}분</b>
+        </div>
+      </div>
     </div>
   )
 }

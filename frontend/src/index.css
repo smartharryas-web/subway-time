@@ -31,6 +31,11 @@ body { margin: 0; font-family: -apple-system, "Apple SD Gothic Neo", "Malgun Got
         box-shadow: 0 1px 2px rgba(0,0,0,.06); cursor: pointer; }
 .card .time { font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .card .sub  { word-break: keep-all; padding-right: 8px; font-size: 13px; color: #6b7280; margin-top: 2px; }
+/* 카드 오른쪽: 등급, 그 아래 총 환승 시간 */
+.card .side { flex-shrink: 0; text-align: center; }
+.card .side .badge { display: inline-block; }
+.card .transfer { font-size: 12px; color: #6b7280; margin-top: 8px; white-space: nowrap; }
+.card .transfer b { display: block; font-size: 20px; line-height: 1.2; color: #1d1f23; }
 .card.first .time { font-size: 40px; }          /* 가장 빠른 계획은 더 크게 */
 .card.planned { background: #fafafa; box-shadow: none; border: 1px dashed #d1d5db; }  /* 시간표 기준: 아직 확정이 아님 */
 .card.past { opacity: .45; }                    /* 지나간 시각은 흐리게 */
