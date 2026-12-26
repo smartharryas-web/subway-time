@@ -6,6 +6,9 @@
 #   uv run python record_bus.py --summary        ← 부르지 않고, 지금까지 모은 것만 정리해서 보기
 # 도중에 꺼졌으면 다시 켜면 된다. 이어서 기록하고, 꺼져 있던 시간은 "못 봄"으로 적힌다.
 #
+# 설정: 인증키(BUS_API_KEY)와 저장할 폴더(BUS_DATA_DIR, 안 적으면 data)는 .env나 환경 변수로 바꾼다
+# 윈도우와 리눅스에서 똑같이 돈다. PC의 절전은 막지 않으므로, 켜 두는 동안 절전에 들어가지 않게 PC 설정에서 바꾼다
+#
 # 원본: data/bus_raw/날짜.jsonl   API가 준 위치를 그대로 쌓은 것. 지우거나 고치지 않는다
 # 정리: data/bus_passes.csv       원본으로 다시 만들 수 있다. 엑셀로 열린다
 
@@ -13,7 +16,6 @@ import argparse
 import csv
 import json
 import socket
-import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
@@ -45,6 +47,14 @@ def save(line: dict) -> None:
     RAW.mkdir(parents=True, exist_ok=True)
     with (RAW / f"{now.date()}.jsonl").open("a", encoding="utf-8") as f:
         f.write(json.dumps({"at": now.isoformat(timespec="seconds"), **line}, ensure_ascii=False) + "\n")
+
+
+def close_broken_line() -> None:
+    """쓰는 도중에 꺼져서 마지막 줄이 잘렸으면 줄을 바꿔 둔다. 그러지 않으면 새 기록이 잘린 줄 뒤에 붙어 같이 버려진다."""
+    file = RAW / f"{datetime.now(KST).date()}.jsonl"
+    if file.exists() and not file.read_bytes().endswith(b"\n"):
+        with file.open("a", encoding="utf-8") as f:
+            f.write("\n")
 
 
 def poll(route: str) -> str:
@@ -115,6 +125,20 @@ def find_passes(route: str, polls: list[dict], seqs: dict[str, int]) -> list[dic
     return result
 
 
+def join_spans(spans: list[tuple[datetime, datetime]]) -> list[tuple[datetime, datetime]]:
+    """겹치는 시간을 하나로 합친다. 껐다 켜면 "기록할 시간"이 두 번 적혀서, 그대로 두면 못 본 시간도 두 번 나온다.
+
+    예) 18:00~18:20, 18:10~18:25 → 18:00~18:25
+    """
+    joined = []
+    for start, end in sorted(spans):
+        if joined and start <= joined[-1][1]:
+            joined[-1] = (joined[-1][0], max(end, joined[-1][1]))
+        else:
+            joined.append((start, end))
+    return joined
+
+
 def find_gaps(polls: list[dict], spans: list[tuple[datetime, datetime]]) -> list[tuple[datetime, datetime]]:
     """기록해야 하는 시간(spans) 안에서, 위치를 받지 못한 시간. 받는 데 성공한 시각끼리 너무 벌어진 곳을 찾는다."""
     gaps = []
@@ -131,11 +155,16 @@ def day_rows(day: date, lines: list[dict], seqs: dict[str, dict[str, int]], now:
     # 기록해야 했던 시간: 정해진 시간대(지금까지) + 시험으로 켠 시간("start"~"until")
     spans = [(a, min(b, now)) for a, b in windows(day) if a < now]
     spans += [(x["at"], min(datetime.fromisoformat(x["until"]), now)) for x in lines if x.get("until")]
+    spans = join_spans(spans)
     stops = {s["id"]: s for s in config.BUS_STOPS}
     rows = []
     for route in config.BUS_ROUTES:
         polls = [x for x in lines if x.get("route") == route and x["ok"]]
-        for p in find_passes(route, polls, seqs[route]):
+        # 시간대마다 따로 본다. 오전 11시에 본 버스와 저녁 6시에 본 버스를 이으면, 기록하지 않는 시간에 지난 것까지 적힌다
+        # 끝나기 직전에 부른 답은 조금 늦게 올 수 있어서 한 번 받는 간격만큼 더 본다
+        late = timedelta(seconds=config.BUS_POLL_SEC)
+        passes = [p for a, b in spans for p in find_passes(route, [x for x in polls if a <= x["at"] <= b + late], seqs[route])]
+        for p in passes:
             s, half = stops[p["stop"]], (p["late"] - p["early"]) / 2
             # 오래 못 본 사이에 지났으면, 지나간 것은 알지만 언제인지는 모른다
             known = half * 2 <= timedelta(seconds=config.BUS_GAP_SEC)
@@ -165,8 +194,8 @@ def summarize() -> list[list]:
 def show(rows: list[list]) -> None:
     today = datetime.now(KST).date().isoformat()
     mine = [r for r in rows if r[1] == today]
-    print(f"\n오늘 기록: 지남 {sum(r[0].startswith('지남') for r in mine)}번, 못 봄 {sum(r[0] == '못 봄' for r in mine)}번"
-          f" · 모두 {len({r[1] for r in rows})}일치 · 저장: {PASSES.relative_to(Path(__file__).parent)}")
+    print(f"\n오늘 기록: 지남 {sum(r[0] == '지남' for r in mine)}번, 지났지만 시각 모름 {sum(r[0] == '지남(시각 모름)' for r in mine)}번, 못 봄 {sum(r[0] == '못 봄' for r in mine)}번"
+          f" · 모두 {len({r[1] for r in rows})}일치 · 저장: {PASSES}")
     for s in config.BUS_STOPS:
         times = {route: [r[8] for r in mine if r[3] == route and r[6] == s["id"] and r[8]] for route in config.BUS_ROUTES}
         print(f"  {s['dir']} {s['name']}: " + " · ".join(f"{k} {len(v)}번" for k, v in times.items()))
@@ -191,9 +220,7 @@ def main() -> None:
         lock.bind(("127.0.0.1", 47311))
     except OSError:
         raise SystemExit("이미 켜져 있습니다. 다른 창을 확인하세요")
-    if sys.platform == "win32":   # 기록하는 동안 PC가 저절로 절전에 들어가지 않게 한다. (노트북 덮개를 닫는 것은 막지 못한다)
-        import ctypes
-        ctypes.windll.kernel32.SetThreadExecutionState(0x80000001)
+    close_broken_line()
 
     try:
         for route in config.BUS_ROUTES:   # 시작하기 전에 정류장 번호와 방향이 설정과 맞는지 확인

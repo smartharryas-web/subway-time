@@ -1,6 +1,10 @@
 """버스 도구 테스트. 실제 API는 부르지 않는다."""
 
-from datetime import date, datetime, timedelta
+import os
+import subprocess
+import sys
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 import requests
@@ -73,6 +77,58 @@ def test_day_rows(monkeypatch):
     unsure = next(r for r in rows if r[0] == "지남(시각 모름)")
     assert unsure[6:9] == ["220000029", "A", ""] and unsure[10:] == ["18:00:30", "18:06:30"]
     assert [r[10:] for r in rows if r[0] == "못 봄"] == [["18:00:30", "18:06:30"], ["18:06:30", "18:10:00"]]
+
+
+def test_nothing_between_morning_and_evening(monkeypatch):
+    monkeypatch.setattr(config, "BUS_ROUTES", {"11-2": config.BUS_ROUTES["11-2"]})
+    polls = [gg("10:59:50", ("A", 10)), gg("18:00:00", ("A", 58)), gg("18:00:30", ("A", 59))]
+    rows = record_bus.day_rows(DAY, polls, {"11-2": {"220000028": 38, "119000285": 59}}, t("20:00:00"))
+    assert [(r[0], r[6]) for r in rows if r[0] != "못 봄"] == [("지남", "119000285")]
+
+
+def test_restart_does_not_repeat_gap(monkeypatch):
+    # 12-26 토요일에 20분 켰다가 18:05에 꺼지고, 18:10에 다시 10분을 켰다
+    sat = date(2026, 12, 26)
+    monkeypatch.setattr(config, "BUS_ROUTES", {"11-2": config.BUS_ROUTES["11-2"]})
+    starts = [{"at": t(a, sat), "until": t(b, sat).isoformat()} for a, b in (("18:00:00", "18:20:00"), ("18:10:00", "18:20:00"))]
+    times = [t("18:00:00", sat) + timedelta(seconds=30 * i) for i in range(41)]
+    polls = [{"at": x, "route": "11-2", "ok": True, "buses": []} for x in times if not t("18:05:00", sat) < x < t("18:10:00", sat)]
+    rows = record_bus.day_rows(sat, [*starts, *polls], {"11-2": {}}, t("20:00:00", sat))
+    assert [(r[0], *r[10:]) for r in rows] == [("못 봄", "18:05:00", "18:10:00")]
+
+
+def test_continues_after_line_was_cut(monkeypatch, tmp_path):
+    monkeypatch.setattr(record_bus, "RAW", tmp_path)
+    record_bus.save({"n": 1})
+    [file] = tmp_path.glob("*.jsonl")
+    with file.open("a", encoding="utf-8") as f:
+        f.write('{"at": "2026-12')   # 쓰는 도중에 꺼졌다
+    record_bus.close_broken_line()
+    record_bus.save({"n": 2})
+    assert [x["n"] for x in record_bus.read_day(file)] == [1, 2]
+
+
+# ── 다른 컴퓨터(클라우드)로 옮겨도 똑같이
+def test_key_and_folder_come_from_settings(tmp_path):
+    code = "import bus_api, record_bus; print(bus_api.KEY); print(record_bus.RAW); print(record_bus.PASSES)"
+    env = {**os.environ, "BUS_API_KEY": "OTHER", "BUS_DATA_DIR": str(tmp_path / "기록"), "PYTHONUTF8": "1"}
+    out = subprocess.run([sys.executable, "-c", code], cwd=Path(bus_api.__file__).parent, env=env, capture_output=True, encoding="utf-8")
+    assert out.stdout.split("\n")[:3] == ["OTHER", str(tmp_path / "기록" / "bus_raw"), str(tmp_path / "기록" / "bus_passes.csv")]
+
+
+def test_always_korean_time(monkeypatch):
+    class Clock(datetime):   # 서버의 시계: 세계 표준시로 12월 27일 15:10 = 한국 12월 28일 00:10
+        @classmethod
+        def now(cls, tz=None):
+            assert tz is not None, "시간대를 적지 않으면 서버가 있는 곳의 시간이 된다"
+            return datetime(2026, 12, 27, 15, 10, tzinfo=timezone.utc).astimezone(tz)
+    monkeypatch.setattr(bus_api, "datetime", Clock)
+    monkeypatch.setattr(record_bus, "datetime", Clock)
+    bus_api.calls_today(add="경기 위치")
+    assert "2026-12-28" in (bus_api.DATA / "bus_calls.json").read_text(encoding="utf-8")
+    monkeypatch.setattr(record_bus, "RAW", bus_api.DATA)
+    record_bus.save({})
+    assert '"at": "2026-12-28T00:10:00+09:00"' in (bus_api.DATA / "2026-12-28.jsonl").read_text(encoding="utf-8")
 
 
 def test_windows_only_on_workdays():

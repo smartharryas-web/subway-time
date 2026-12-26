@@ -17,8 +17,11 @@ import config
 
 load_dotenv()
 KEY = (os.getenv("BUS_API_KEY") or "").strip()
+# 컴퓨터가 어느 나라에 있든 한국 시간으로 계산한다. 지금 시각은 항상 datetime.now(KST)로 얻는다
 KST = ZoneInfo(config.TIMEZONE)
-DATA = Path(__file__).parent / "data"   # 깃에 올리지 않는 폴더
+# 기록을 두는 폴더. 설정(BUS_DATA_DIR)이 없으면 backend/data (깃에 올리지 않는 폴더)
+# "기록"처럼 짧게 적으면 backend 폴더 안을 뜻하고, "/home/me/bus"처럼 전체 주소를 적으면 그곳을 쓴다
+DATA = Path(__file__).parent / ((os.getenv("BUS_DATA_DIR") or "").strip() or "data")
 
 SEOUL = "http://ws.bus.go.kr/api/rest/"
 GYEONGGI = "https://apis.data.go.kr/6410000/"
@@ -50,7 +53,7 @@ def calls_today(add: str | None = None) -> dict[str, int]:
         counts = saved.get(today, {})
         if add:
             counts[add] = counts.get(add, 0) + 1
-            DATA.mkdir(exist_ok=True)
+            DATA.mkdir(parents=True, exist_ok=True)
             temp = file.with_suffix(".tmp")   # 쓰다가 끊겨도 파일이 깨지지 않게, 다 쓴 다음 이름을 바꾼다
             temp.write_text(json.dumps({today: counts}, ensure_ascii=False), encoding="utf-8")
             temp.replace(file)
@@ -143,7 +146,7 @@ def route_info(route: str) -> dict:
         turn = next(int(x[keys[2]]) for x in rows if x["transYn" if area == "서울" else "turnYn"] == "Y")
         saved[route] = {"day": today, "stops": [[str(x[keys[0]]), x[keys[1]]] for x in rows], "turn": turn,
                         "raw": call(f"{area} 노선/운행", **params)[0]}
-        DATA.mkdir(exist_ok=True)
+        DATA.mkdir(parents=True, exist_ok=True)
         file.write_text(json.dumps(saved, ensure_ascii=False), encoding="utf-8")
     return saved[route]
 
