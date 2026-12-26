@@ -9,7 +9,7 @@ import main
 import subway
 import timetable
 import update_timetable
-from update_timetable import make_line, make_train
+from update_timetable import RAIL_STATIONS, make_line, make_rail_line
 
 NOW = datetime(2026, 12, 22, 20, 0, tzinfo=subway.KST)
 
@@ -18,18 +18,22 @@ def after(minutes):
     return NOW + timedelta(minutes=minutes)
 
 
-# 시간표: 20:30에 왕십리에 오는 열차. 용문에서 19:20에 떠났고, 회기에서 왕십리까지 8분
-PLAN = {"at": after(30), "start": "용문", "start_at": after(-40), "left": {"회기": 480, "용문": 4200}}
+# 가짜 경의중앙선 열차: 용문 19:20 출발 → 구리 20:05 도착, 5분 정차 → 회기 20:22 → 왕십리 20:30 → 응봉 통과 → 이촌 20:44 → 문산
+def ride(start_min=-40):
+    stops = {name: 20 * 3600 + (start_min + m) * 60 for name, m in
+             (("용문", 0), ("구리", 45), ("회기", 62), ("왕십리", 70), ("응봉", 72), ("이촌", 84), ("문산", 160))}
+    stay = {"용문": 0, "구리": 300, "회기": 30, "왕십리": 30, "이촌": 30, "문산": 0}
+    return {"updn": "0", "stops": stops, "leaves": {n: stops[n] + s for n, s in stay.items()}, "passes": {"응봉"}}
 
 
 @pytest.fixture
 def gyeongui(monkeypatch):
     """시간표와 실시간 열차를 넣고 결과를 돌려주는 함수"""
-    def run(planned, *trains, now=NOW):
+    def run(planned, *trains, now=NOW, board="왕십리", alight="이촌"):
         subway._cache.clear()
-        monkeypatch.setattr(timetable, "gyeongui_today", lambda n: planned)
+        monkeypatch.setattr(timetable, "line_trains", lambda line, now: planned)
         monkeypatch.setattr(subway, "fetch_positions", lambda line: list(trains))
-        return subway.gyeongui_arrivals(now, subway.get_positions("경의중앙선"))
+        return subway.arrivals({"line": "경의중앙선", "board": board, "alight": alight}, now, subway.get_positions("경의중앙선"))
     return run
 
 
@@ -39,30 +43,58 @@ def train(no, station, status="1", at="20:00:00", updn="0"):
 
 
 def test_running_late_train_shows_delay(gyeongui):
-    # 20:28에 회기 도착 → 왕십리 20:36. 시간표는 20:30 → 6분 지연
-    [g] = gyeongui({"5142": PLAN}, train("5142", "회기", at="20:28:00"), now=after(28))
-    assert (g["at"], g["status"], g["delay_min"]) == (after(36), "live", 6)
+    # 20:28에 회기 도착. 시간표는 20:22 → 6분 늦음 → 왕십리 20:36, 이촌 20:50
+    [g] = gyeongui({"5142": ride()}, train("5142", "회기", at="20:28:00"), now=after(28))
+    assert (g["at"], g["alight_at"], g["status"], g["delay_min"]) == (after(36), after(50), "live", 6)
+    assert (g["station"], g["stops_away"]) == ("회기", 1)
     assert subway.average_delay([g]) == 6
 
 
-def test_train_never_comes_before_timetable(gyeongui):
-    # 용문에 일찍부터 서 있어도 시간표보다 빨리 오지는 않는다
-    plan = {**PLAN, "at": after(90), "start_at": after(20)}
-    [g] = gyeongui({"5142": plan}, train("5142", "용문"))
-    assert (g["at"], g["status"], g["delay_min"]) == (after(90), "live", 0)
+def test_long_stop_saves_time(gyeongui):
+    # 구리에서 5분 서기로 한 열차가 6분 늦게 옴 → 30초만 서고 떠나 4분 30초를 줄인다 → 왕십리에는 1분 30초 늦는다
+    late = train("5142", "구리", at="20:11:00")
+    [g] = gyeongui({"5142": ride()}, late, now=after(11))
+    assert g["at"] == after(31.5) and g["alight_at"] == after(45.5)
+    # 어느 역에서 타든 같다. 오래 서는 구리에서 탈 때는, 구리에 온 시각이라서 아직 6분 늦다
+    [g] = gyeongui({"5142": ride()}, late, now=after(11), board="구리", alight="회기")
+    assert (g["at"], g["alight_at"], g["delay_min"]) == (after(11), after(23.5), 6)
+
+
+def test_train_never_leaves_before_timetable(gyeongui):
+    # 회기에 2분 일찍 와도 시간표 시각까지 기다린다. 많이 줄일 수 있어도 시간표보다 빨라지지는 않는다
+    for t in (train("5142", "회기", at="20:20:00"), train("5142", "구리", at="20:07:00")):
+        [g] = gyeongui({"5142": ride()}, t, now=after(21))
+        assert (g["at"], g["alight_at"], g["delay_min"]) == (after(30), after(44), 0)
 
 
 def test_not_started_and_not_seen(gyeongui):
-    later = {**PLAN, "at": after(120), "start_at": after(50)}
-    got = gyeongui({"1": later, "2": PLAN, "3": {**PLAN, "at": after(-1)}})
-    # 1: 아직 출발 전 → 시간표 / 2: 40분 전에 떠났어야 하는데 안 보임 → 확인 안 됨 / 3: 이미 지난 시각 → 뺌
-    assert [(g["train_no"], g["status"]) for g in got] == [("2", "unknown"), ("1", "timetable")]
+    got = gyeongui({"1": ride(50), "2": ride(), "3": ride(-71)})
+    # 1: 아직 출발 전 / 2: 출발했어야 하는데 안 보임 / 3: 이미 지나갔을 시각이라 버림
+    assert [(x["train_no"], x["at"], x["status"]) for x in got] == [("2", after(30), "unknown"), ("1", after(120), "timetable")]
     assert subway.average_delay(got) is None
 
 
-def test_passed_train_does_not_come_back(gyeongui):
-    # 왕십리를 지나 응봉에 있는 열차가 시간표 때문에 다시 나타나면 안 된다
-    assert gyeongui({"5142": PLAN}, train("5142", "응봉")) == []
+def test_train_that_left_is_marked(gyeongui):
+    # 왕십리를 떠난 열차는 "떠남"으로 표시해서 계획과 평균 지연에 쓰지 않는다. 시간표 때문에 다시 나타나지도 않는다
+    for t, gone in ((train("5142", "왕십리", at="20:36:00"), False), (train("5142", "왕십리", "2", at="20:37:00"), True),
+                    (train("5142", "이촌", at="20:50:00"), True)):
+        [g] = gyeongui({"5142": ride()}, t, now=after(37))
+        assert g["gone"] is gone and subway.average_delay([g]) == (None if gone else 6)
+
+
+def test_express_does_not_stop(gyeongui):
+    # 응봉은 지나치는 역이다. 거기서 타거나 내릴 수 없지만, 응봉을 지나는 위치는 계산에 쓴다
+    for board, alight in (("왕십리", "응봉"), ("응봉", "이촌")):
+        with pytest.raises(ValueError, match="구간입니다"):
+            gyeongui({"5142": ride()}, board=board, alight=alight)
+    [g] = gyeongui({"5142": ride()}, train("5142", "응봉", "0", at="20:35:00"), now=after(35), board="왕십리")
+    assert g["alight_at"] == after(47) and g["gone"]
+
+
+def test_train_not_in_timetable_is_skipped(gyeongui):
+    # 시간표에 없는 번호(12-22의 7121 같은 열차)는 5호선처럼 뺀다
+    found = gyeongui({"5142": ride(50)}, train("7121", "회기"))
+    assert [x["train_no"] for x in found] == ["5142"]
 
 
 def test_line5_mix(monkeypatch):
@@ -99,17 +131,10 @@ def test_saved_file_and_day_types():
         assert timetable.line_trains("5호선", day).keys() == {t[0] for t in data["lines"]["5호선"]["days"][tag]}
     assert len(timetable.line_trains("5호선", weekday)) > 400
     assert timetable.line_trains("2호선", weekday) == {}   # 아직 받지 않은 노선
-    holiday = {t["no"] for t in data["gyeongui"]["휴일"]}
-    assert timetable.gyeongui_today(saturday).keys() == timetable.gyeongui_today(christmas).keys() == holiday
-    assert len(timetable.gyeongui_today(weekday)) > 70
-
-
-def test_make_train_can_save_long_stop():
-    # 구리에서 5분 서 있는 열차: 시간표로는 구리 → 왕십리 20분 30초, 늦으면 270초를 줄일 수 있다
-    t = make_train("5098", {"구리": (0, 300), "회기": (780, 810), "응봉": (1410, 1440), "이촌": (2000, 2000)})
-    assert t["wangsimni"] == 1230 and t["start"] == "구리"
-    assert t["left"] == {"회기": 450, "구리": 960}
-    assert make_train("5099", {"이촌": (0, 30), "응봉": (600, 630), "회기": (1200, 1230)}) is None   # 반대 방향
+    # 경의중앙선은 토요일에도 휴일 시간표를 쓴다
+    holiday = {t[0] for t in data["lines"]["경의중앙선"]["days"]["3"]}
+    assert timetable.line_trains("경의중앙선", saturday).keys() == timetable.line_trains("경의중앙선", christmas).keys() == holiday
+    assert len(timetable.line_trains("경의중앙선", weekday)) > 200
 
 
 def rows(no, inout, *stops):
@@ -128,6 +153,24 @@ def test_make_line_groups_by_train():
 
     with pytest.raises(RuntimeError, match="역 순서"):   # 마지막 역이 빠진 채로 왔다
         make_line({"1": a[:-1]})
+
+
+def rail_rows(no, *stops, day="8"):
+    """철도공단 시간표 응답 흉내. stops = (역, 도착, 출발)"""
+    code = {name: c for c, name in RAIL_STATIONS.items()}
+    return [{"trnNo": no, "dayCd": day, "stinCd": code[name], "arvTm": come, "dptTm": go} for name, come, go in stops]
+
+
+def test_make_rail_line():
+    a = rail_rows("K5002", ("회기", None, "235600"), ("청량리", "235900", "000000"), ("왕십리", None, "000330"), ("응봉", "000600", None))
+    made = make_rail_line({"1": a[::-1]})   # 역 순서가 뒤섞여 와도 맞춘다. 왕십리는 도착 시각이 없으니 서지 않는 역
+    assert made == {"routes": [["회기", "청량리", "왕십리", "응봉"]],
+                    "days": {"1": [["5002", "0", 0, [86160, 86340, 86610, 86760], [0, 60, None, 0]]]}}
+    with pytest.raises(RuntimeError, match="역 순서"):   # 중간 역이 빠진 채로 왔다
+        make_rail_line({"1": [a[0], a[2], a[3]]})
+    # 금릉이라고 잘못 적힌 줄은 곡산으로 고친다
+    fixed = make_rail_line({"1": rail_rows("K2201", ("백마", None, "053600"), ("금릉", "053800", "053830"), ("대곡", "054100", None))})
+    assert fixed["routes"] == [["백마", "곡산", "대곡"]]
 
 
 # ── 저장된 진짜 5호선 시간표로 확인 (실시간 열차는 없다고 하자 → 아직 출발하지 않은 열차만 나온다)
@@ -177,11 +220,11 @@ def test_before_dawn(monkeypatch):
     assert (ok["live_failed"], failed["live_failed"]) == ([], ["5호선", "경의중앙선"])
 
 
-def real(monkeypatch, board, alight, day, hhmm):
+def real(monkeypatch, board, alight, day, hhmm, line="5호선"):
     subway._cache.clear()
     monkeypatch.setattr(subway, "fetch_positions", lambda line: [])
     now = datetime.fromisoformat(f"2026-12-{day:02} {hhmm}").replace(tzinfo=subway.KST)
-    return subway.arrivals({"line": "5호선", "board": board, "alight": alight}, now, subway.get_positions("5호선"))
+    return subway.arrivals({"line": line, "board": board, "alight": alight}, now, subway.get_positions(line))
 
 
 @pytest.mark.parametrize("board, alight, minutes", [
@@ -217,6 +260,46 @@ def test_real_line5_last_train(monkeypatch):
         # 막차가 떠난 뒤 새벽에는 아무것도 없다. 첫차는 새벽 4시부터 보인다
         assert real(monkeypatch, board, alight, 24, "03:30") == []
         assert real(monkeypatch, board, alight, 24, "04:00")[0]["at"].hour in (5, 6)
+
+
+# ── 저장된 진짜 경의중앙선 시간표로 확인
+@pytest.mark.parametrize("board, alight, minutes", [
+    ("왕십리", "이촌", (10, 18)), ("이촌", "왕십리", (10, 18)),   # 보통 13분. 서빙고에서 5분 서는 열차는 18분
+    ("청량리", "왕십리", (3, 10)), ("왕십리", "청량리", (3, 5)),
+    ("서울역", "가좌", (8, 12)), ("가좌", "서울(경의중앙선)", (8, 12)),   # 서울역 갈래. 실시간의 이름 "서울"도 같은 역
+    ("문산", "임진강", (9, 12)), ("임진강", "문산", (9, 12)), ("용문", "지평", (5, 10)), ("용산", "공덕", (5, 11)),
+])
+def test_real_gyeongui_rides(monkeypatch, board, alight, minutes):
+    few = {"임진강", "지평"} & {board, alight}
+    for day in (23, 26, 25):   # 평일, 토요일, 공휴일
+        found = real(monkeypatch, board, alight, day, "04:30", "경의중앙선")
+        assert len(found) >= (2 if few else 18)
+        for x in found:
+            ride_min = (x["alight_at"] - x["at"]).total_seconds() / 60
+            assert minutes[0] <= ride_min <= minutes[1], (x["train_no"], ride_min)
+
+
+def test_real_gyeongui_branch_and_short_trains(monkeypatch):
+    def who(board, alight):
+        return {x["train_no"] for x in real(monkeypatch, board, alight, 23, "04:30", "경의중앙선")}
+    # 가좌에서 서울역 쪽과 용산 쪽으로 갈라진다. 두 갈래 사이는 한 번에 갈 수 없다
+    seoul, yongsan = who("수색", "서울역"), who("수색", "용산")
+    assert seoul and yongsan and not seoul & yongsan and seoul | yongsan <= who("수색", "가좌")
+    with pytest.raises(ValueError, match="구간입니다"):
+        who("서울역", "용산")
+    # 용산과 덕소에서 끝나는 열차는 그 뒤의 역으로 갈 때 나오지 않는다
+    to_yongsan, to_gongdeok = who("왕십리", "용산"), who("왕십리", "공덕")
+    assert to_gongdeok < to_yongsan and "5166" in to_yongsan - to_gongdeok
+    assert who("왕십리", "용문") < who("왕십리", "덕소")
+    # 급행 5852는 왕십리에 서고 응봉은 지나친다
+    assert "5852" in who("왕십리", "이촌") and "5852" not in who("응봉", "이촌") | who("왕십리", "응봉")
+
+
+def test_real_gyeongui_last_train(monkeypatch):
+    # 자정이 넘으면 다음 날 날짜가 되고, 막차가 떠난 새벽에는 아무것도 없다
+    last = real(monkeypatch, "왕십리", "이촌", 23, "20:00", "경의중앙선")[-1]
+    assert (last["train_no"], last["at"].strftime("%m-%d %H:%M:%S")) == ("5168", "12-24 00:12:30")
+    assert real(monkeypatch, "왕십리", "이촌", 24, "03:30", "경의중앙선") == []
 
 
 def test_download_continues_where_it_stopped(monkeypatch, tmp_path):

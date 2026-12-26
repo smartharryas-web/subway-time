@@ -21,7 +21,7 @@ def t(hhmm: str) -> datetime:
 def g(hhmm: str) -> dict:
     """열차 하나 (테스트용). 열차 번호는 시각으로 만든다. 예) "22:34" → "T2234" """
     return {"at": t(hhmm), "alight_at": None, "station": "마역", "stops_away": 2, "train_no": "T" + hhmm.replace(":", ""),
-            "status": "live", "delay_min": None}
+            "status": "live", "delay_min": None, "gone": False}
 
 
 # 가짜 경로. 계산은 노선과 역 이름을 몰라도 되므로, 이름은 아무거나 써도 결과가 같다
@@ -190,3 +190,11 @@ def test_other_shapes_are_refused(legs, transfers):
         calculator.build_plans(t("22:00"), route, [[]] * legs)
     with pytest.raises(ValueError, match="환승이 한 번인 경로"):
         transfer_range(route, 10)
+
+
+def test_transfer_train_that_left_is_not_used():
+    # 갈아탈 열차가 이미 떠났으면, 지나간 계획으로도 보여 주지 않는다. 내리는 역 시각은 응답에 그대로 담긴다
+    train = {**g("22:34"), "alight_at": t("22:47")}
+    r = build_plans(t("22:34"), FIRST, [train])
+    assert r["past"]["legs"][1]["alight_at"] == "22:47"
+    assert build_plans(t("22:34"), FIRST, [{**train, "gone": True}]) == {"past": None, "upcoming": []}

@@ -44,27 +44,25 @@ def load() -> dict:
 def line_trains(line: str, now: datetime) -> dict[str, dict]:
     """오늘 그 노선을 달리는 모든 열차. 시간표가 없는 노선이면 빈 dict.
 
-    예) {"5008": {"updn": "0", "stops": {"군자": 19890, "장한평": 20020, ..., "방화": 23980}}, ...}
-    updn  = 방향. 실시간 위치 API의 updnLine과 같다 ("0" 상행, "1" 하행)
-    stops = 지나는 역 → 도착 시각(운행 날짜 0시부터 몇 초). 달리는 순서대로. 첫 역만 출발 시각이다
+    예) {"5008": {"updn": "0", "stops": {"군자": 19890, "장한평": 20020, ..., "방화": 23980}, "leaves": {}, "passes": set()}, ...}
+    updn   = 방향. 실시간 위치 API의 updnLine과 같다 ("0" 상행, "1" 하행)
+    stops  = 지나는 역 → 도착 시각(운행 날짜 0시부터 몇 초). 달리는 순서대로. 첫 역만 출발 시각이다
+    leaves = 역 → 출발 시각. 출발 시각까지 저장한 노선(경의중앙선)에만 있다
+    passes = 서지 않고 지나가는 역들 (급행). 여기서는 타거나 내릴 수 없다
     """
     saved = load().get("lines", {}).get(line)
     if saved is None:
         return {}
     day = service_day(now)
     tag = "3" if is_holiday(day) else "2" if day.weekday() == 5 else "1"
-    return {no: {"updn": updn, "stops": dict(zip(saved["routes"][route], times))}
-            for no, updn, route, times in saved["days"][tag]}
-
-
-def gyeongui_today(now: datetime) -> dict[str, dict]:
-    """오늘 왕십리에 오는 경의중앙선(이촌 방향).
-
-    예) {"5098": {"at": 왕십리 시각, "start": "용문", "start_at": 용문 출발 시각, "left": {"회기": 450, ...}}, ...}
-    left = 그 역에서 왕십리까지 아무리 빨라도 걸리는 시간(초)
-    """
-    day = service_day(now)
-    name = "휴일" if is_holiday(day) or day.weekday() == 5 else "평일"
-    return {t["no"]: {"at": at(day, t["wangsimni"]), "start": t["start"],
-                      "start_at": at(day, t["start_at"]), "left": t["left"]}
-            for t in load()["gyeongui"][name]}
+    if tag not in saved["days"]:
+        tag = "3"   # 토요일 시간표가 따로 없는 노선(경의중앙선)은 휴일 시간표로 달린다
+    trains = {}
+    for no, updn, route, times, *stays in saved["days"][tag]:
+        names = saved["routes"][route]
+        stays = dict(zip(names, stays[0])) if stays else {}   # 역 → 서 있는 시간(초). 그냥 지나가면 None
+        stops = dict(zip(names, times))
+        trains[no] = {"updn": updn, "stops": stops,
+                      "leaves": {name: stops[name] + stay for name, stay in stays.items() if stay is not None},
+                      "passes": {name for name, stay in stays.items() if stay is None}}
+    return trains

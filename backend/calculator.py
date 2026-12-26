@@ -70,6 +70,8 @@ def make_combos(route: dict, trains: list[list[dict]], pace: int) -> list[dict]:
 
     combos = []
     for second in sorted(second_trains, key=lambda x: x["at"]):
+        if second["gone"]:   # 갈아탈 열차가 이미 떠났으면, 뛰어도 탈 수 없는 계획이다
+            continue
         must_arrive = second["at"] - transfer          # 첫 열차가 환승역에 이 시각까지 와야 환승이 된다
         ok_trains = [x for x in first_trains if x["alight_at"] <= must_arrive]
         if not ok_trains:
@@ -144,7 +146,7 @@ def to_json(c: dict, route: dict, now: datetime, is_past: bool) -> dict:
         "total_transfer_min": transfer_min,        # 환승 시간 전부 (지금은 환승이 한 번이라 아래와 같다)
         "legs": [
             leg_json(first_leg, c["first"], c["arrive"]),
-            leg_json(second_leg, c["second"], None),
+            leg_json(second_leg, c["second"], c["second"]["alight_at"]),
         ],
         "transfers": [{
             "station": route["transfers"][0]["station"],

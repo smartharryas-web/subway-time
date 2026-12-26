@@ -33,14 +33,15 @@ LINE5 = {
     "5001": ride("1", "19:30", ("방화", 0), ("왕십리", 28), ("장한평", 34), ("군자", 36), ("강동", 44), ("고덕", 48), ("하남검단산", 57)),
     "5003": ride("1", "19:40", ("방화", 0), ("왕십리", 28), ("장한평", 34), ("군자", 36), ("강동", 44), ("오금", 50), ("마천", 57)),
 }
+# 용문에서 19:00에 떠나 20:11에 왕십리, 20:25에 이촌에 온다
+GYEONGUI = {"5142": ride("0", "19:00", ("용문", 0), ("망우", 60), ("회기", 66), ("왕십리", 71), ("응봉", 73), ("이촌", 85), ("문산", 160))}
 
 
 @pytest.fixture(autouse=True)
 def clean_start(monkeypatch):
-    """매번 캐시를 비우고, 5호선 시간표는 아래 가짜(LINE5)로 바꾼다. 경의중앙선은 비워 둔다."""
+    """매번 캐시를 비우고, 시간표는 위의 가짜(LINE5, GYEONGUI)로 바꾼다."""
     subway._cache.clear()
-    monkeypatch.setattr(timetable, "line_trains", lambda line, now: LINE5 if line == "5호선" else {})
-    monkeypatch.setattr(timetable, "gyeongui_today", lambda now: {})
+    monkeypatch.setattr(timetable, "line_trains", lambda line, now: {"5호선": LINE5, "경의중앙선": GYEONGUI}.get(line, {}))
 
 
 def train(station, status="1", end="방화", updn="0", at="20:00:00", no="5000"):
@@ -134,16 +135,16 @@ def test_past_plan_stays_until_gyeongui_leaves(monkeypatch):
         return build_plans(now, ROUTES[0], [subway.arrivals(leg, now, subway.get_positions(leg["line"])) for leg in ROUTES[0]["legs"]])
 
     # 20:00 5호선은 답십리(장한평을 19:58에 지남), 경의중앙선은 망우(20:11 왕십리 도착 예상)
-    r = plans("20:00", train("답십리"), train("망우", end="문산"))
+    r = plans("20:00", train("답십리"), train("망우", end="문산", no="5142"))
     assert r["past"]["leave_at"] == "19:53" and r["past"]["legs"][0]["board_at"] == "19:58", r
     assert r["past"]["legs"][1]["board_at"] == "20:11" and r["upcoming"] == [], r
 
     # 20:11 경의중앙선이 왕십리에 서 있음 → 아직 남아 있다 (5호선은 청구까지 감)
-    r = plans("20:11", train("청구", at="20:10:00"), train("왕십리", "1", end="문산", at="20:11:00"))
+    r = plans("20:11", train("청구", at="20:10:00"), train("왕십리", "1", end="문산", at="20:11:00", no="5142"))
     assert r["past"]["leave_at"] == "19:53", r
 
     # 20:12 경의중앙선이 왕십리를 떠남 → 이제 사라진다
-    r = plans("20:12", train("청구", at="20:10:00"), train("왕십리", "2", end="문산", at="20:12:00"))
+    r = plans("20:12", train("청구", at="20:10:00"), train("왕십리", "2", end="문산", at="20:12:00", no="5142"))
     assert r["past"] is None, r
 
 
@@ -269,9 +270,9 @@ def test_same_train_twice_keeps_latest(monkeypatch):
 
     # 경의중앙선도 같다
     subway._cache.clear()
-    old, new = train("망우", end="문산", at="19:55:00"), train("회기", end="문산")
+    old, new = train("망우", end="문산", at="19:55:00", no="5142"), train("회기", end="문산", at="20:02:00", no="5142")
     monkeypatch.setattr(subway, "fetch_positions", lambda line: [new, old])
-    [g] = subway.gyeongui_arrivals(NOW, subway.get_positions("경의중앙선"))
+    [g] = subway.line_arrivals("경의중앙선", "왕십리", "이촌", NOW, subway.get_positions("경의중앙선"))
     assert g["station"] == "회기"
 
 
@@ -296,10 +297,9 @@ def test_api_pace(monkeypatch):
     # 한 시간 뒤에 5호선, 그 17분 뒤에 경의중앙선이 온다고 하자
     line5_at = datetime.now(subway.KST).replace(second=0, microsecond=0) + timedelta(minutes=60)
     line5_train = {"at": line5_at, "alight_at": line5_at + timedelta(minutes=6), "station": "군자", "stops_away": None,
-                   "train_no": "5000", "status": "live", "delay_min": None}
+                   "train_no": "5000", "status": "live", "delay_min": None, "gone": False}
     gyeongui = {**line5_train, "at": line5_at + timedelta(minutes=17), "train_no": "5142"}
-    monkeypatch.setattr(subway, "line_arrivals", lambda line, board, alight, now, live: [line5_train])
-    monkeypatch.setattr(subway, "gyeongui_arrivals", lambda now, live: [gyeongui])
+    monkeypatch.setattr(subway, "line_arrivals", lambda line, board, alight, now, live: [line5_train if line == "5호선" else gyeongui])
     client = TestClient(main.app)
 
     def leave_at(query):
@@ -326,9 +326,9 @@ def test_api_sends_rules(monkeypatch):
     r = TestClient(main.app).get("/api/plans?pace=12").json()
     assert (r["error"], r["levels"], r["transfer_range"]) == (False, rules, transfer_range)
 
-    def fail(now, live):
+    def fail(*args):
         raise ValueError
-    monkeypatch.setattr(subway, "gyeongui_arrivals", fail)
+    monkeypatch.setattr(subway, "line_arrivals", fail)
     r = TestClient(main.app).get("/api/plans?pace=12").json()
     assert (r["error"], r["levels"], r["transfer_range"]) == (True, rules, transfer_range)
 
@@ -348,7 +348,7 @@ def test_every_leg_has_trains_in_same_shape(monkeypatch):
     # routes.py의 모든 구간은 도착 시각을 계산할 수 있어야 하고, 노선이 달라도 결과 모양이 같아야 한다
     trains = [train("군자(능동)"), train("망우", end="문산", no="5142")]
     monkeypatch.setattr(subway, "fetch_positions", lambda line: trains)
-    keys = {"at", "alight_at", "train_no", "status", "delay_min", "station", "stops_away"}
+    keys = {"at", "alight_at", "train_no", "status", "delay_min", "station", "stops_away", "gone"}
     for route in ROUTES:
         for leg in route["legs"]:
             found = subway.arrivals(leg, NOW, subway.get_positions(leg["line"]))

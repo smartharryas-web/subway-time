@@ -27,7 +27,7 @@ def simple(p: dict | None) -> dict | None:
     return {
         "leave": [p["leave_at"], p["leave_in_min"], p["is_past"]],
         "first_train": [first["board_at"], first["alight_at"]],
-        "second_train": [second["board_at"], second["train_no"], second["status"],
+        "second_train": [second["board_at"], second["alight_at"], second["train_no"], second["status"],
                          second["delay_min"], second["station"], second["stops_away"]],
         "transfer": [transfer["walk_min"], transfer["wait_min"], transfer["transfer_min"], p["level"]],
         "walk": [p["walk_to_station_min"], p["total_walk_min"], p["buffer_min"]],
