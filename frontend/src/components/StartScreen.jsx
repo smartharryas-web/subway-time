@@ -7,11 +7,11 @@ import {
   PACE_LOWEST,
   paceName,
 } from '../pace.js'
+import DirectionSearch from './DirectionSearch.jsx'
 
-// 처음 나오는 화면: 경로와 걸음 속도를 확인하고 목록으로 넘어간다
+// 처음 나오는 화면. 위: 출발·도착으로 길찾기, 아래: 실시간으로 나갈 시각을 볼 수 있는 경로와 걸음 속도
 // route가 null이면 아직 서버에서 경로를 받는 중이다
-// (나중에 출발·도착을 입력하는 화면이 된다)
-function StartScreen({ route, pace, onPaceChange, onStart }) {
+function StartScreen({ route, pace, onPaceChange, onStart, trip, onTripChange, onFound }) {
   const [choosing, setChoosing] = useState(false) // [바꾸기]를 눌러 선택지를 펼쳤는지
   const [typing, setTyping] = useState(false) // "직접 입력"을 골랐는지
   const [text, setText] = useState('') // 입력 칸에 적힌 글자
@@ -63,6 +63,9 @@ function StartScreen({ route, pace, onPaceChange, onStart }) {
   return (
     <div className="start">
       <div className="title">언제 나갈까</div>
+      <DirectionSearch trip={trip} onTripChange={onTripChange} onFound={onFound} />
+
+      <h2 className="section">실시간으로 나갈 시각을 볼 수 있는 경로</h2>
       <div className="route">{route ? `${route.from} → ${route.to}` : '…'}</div>
 
       <div className="pace">

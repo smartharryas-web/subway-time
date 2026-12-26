@@ -7,7 +7,8 @@ body { margin: 0; font-family: -apple-system, "Apple SD Gothic Neo", "Malgun Got
          padding: 8px 12px; margin-bottom: 10px; }   /* 지금 평균 지연 */
 
 /* 시작 화면 */
-.route { font-size: 32px; font-weight: 700; margin: 24px 4px; word-break: keep-all; }
+.section { font-size: 15px; font-weight: 600; color: #6b7280; margin: 32px 4px 0; word-break: keep-all; }
+.route { font-size: 26px; font-weight: 700; margin: 8px 4px 14px; word-break: keep-all; }
 .pace { background: #fff; border-radius: 14px; padding: 14px 16px; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
 .pace-now { display: flex; align-items: center; justify-content: space-between; gap: 10px;
             font-size: 16px; word-break: keep-all; }
@@ -26,6 +27,26 @@ body { margin: 0; font-family: -apple-system, "Apple SD Gothic Neo", "Malgun Got
       background: #1d1f23; color: #fff; font: inherit; font-size: 17px; font-weight: 700; }
 .go:disabled { opacity: .4; }   /* 경로를 아직 못 받았을 때 */
 
+/* 길찾기: 출발·도착 칸 */
+.search { background: #fff; border-radius: 14px; padding: 16px; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+.place { margin-bottom: 14px; }
+.place-label { display: block; font-size: 14px; font-weight: 600; color: #6b7280; margin-bottom: 6px; }
+.place-line { display: flex; align-items: center; gap: 8px; }
+.place-line input { flex: 1; min-width: 0; box-sizing: border-box; height: 48px; padding: 0 12px; border: 1px solid #d1d5db;
+                    border-radius: 10px; font: inherit; font-size: 16px; }   /* 16px보다 작으면 아이폰이 화면을 확대한다 */
+.place-line button { flex-shrink: 0; min-height: 48px; padding: 0 16px; border: 1px solid #d1d5db; border-radius: 10px;
+                     background: #fff; color: #374151; font: inherit; font-size: 15px; cursor: pointer; }
+.place-line button:disabled { opacity: .4; }
+.place-chosen { flex: 1; min-width: 0; font-size: 17px; overflow-wrap: anywhere; }
+.search .hint, .detail > .hint { font-size: 13px; color: #6b7280; }
+.candidates { list-style: none; margin: 8px 0 0; padding: 0; border: 1px solid #e5e7eb; border-radius: 10px; overflow: hidden; }
+.candidates li + li { border-top: 1px solid #eef0f3; }
+.candidates button { display: block; width: 100%; min-height: 48px; padding: 10px 12px; border: 0; background: #fff;
+                     color: inherit; font: inherit; font-size: 16px; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.candidates .hint { display: block; margin-top: 2px; }
+.notice { font-size: 14px; line-height: 1.5; color: #c81e1e; margin-top: 8px; word-break: keep-all; }
+.source { font-size: 12px; color: #6b7280; text-align: center; margin-top: 12px; }
+
 /* 목록의 한 줄(카드) */
 .card { display: flex; align-items: center; justify-content: space-between;
         background: #fff; border-radius: 14px; padding: 16px 18px; margin-bottom: 10px;
@@ -40,6 +61,16 @@ body { margin: 0; font-family: -apple-system, "Apple SD Gothic Neo", "Malgun Got
 .card.first .time { font-size: 40px; }          /* 가장 빠른 계획은 더 크게 */
 .card.planned { background: #fafafa; box-shadow: none; border: 1px dashed #d1d5db; }  /* 시간표 기준: 아직 확정이 아님 */
 .card.past { opacity: .45; }                    /* 지나간 시각은 흐리게 */
+
+/* 추천 경로 카드: 위에 총 시간과 환승 횟수, 아래에 타는 노선 순서 */
+.card.direction { display: block; width: 100%; box-sizing: border-box; border: 0; color: inherit; font: inherit; text-align: left; }
+.direction-top { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; }
+.direction .sub, .direction .time { display: block; }
+.direction-count { font-size: 15px; font-weight: 600; white-space: nowrap; padding-bottom: 5px; }
+.rides { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; font-size: 14px; }
+.ride { padding: 4px 10px; border-radius: 999px; font-weight: 600; background: #e1effe; color: #1a56db; }
+.ride.bus { background: #def7ec; color: #046c4e; }
+.arrow { color: #6b7280; }
 
 /* 더보기 / 접기 버튼 */
 .more { display: block; width: 100%; padding: 14px; border: 0; border-radius: 14px; cursor: pointer;
@@ -79,9 +110,13 @@ body { margin: 0; font-family: -apple-system, "Apple SD Gothic Neo", "Malgun Got
 .empty { text-align: center; font-size: 64px; font-weight: 700; margin-top: 30vh; }
 
 /* 상세 화면 */
+button.back { border: 0; background: none; font: inherit; }
 .back { font-size: 15px; color: #6b7280; padding: 4px; cursor: pointer; display: inline-block; }
 .detail { background: #fff; border-radius: 16px; padding: 22px 20px; margin-top: 12px;
           box-shadow: 0 1px 2px rgba(0,0,0,.06); }
 .detail .big { font-size: 44px; font-weight: 700; margin: 4px 0 18px; }
 .row { word-break: keep-all; font-size: 17px; line-height: 1.5; padding: 10px 0; border-top: 1px solid #eef0f3; }
+/* 길찾기 상세의 "준비 중" 안내 */
+.soon { font-size: 14px; line-height: 1.5; color: #374151; background: #f4f5f7; border-radius: 10px;
+        padding: 10px 12px; margin-bottom: 14px; word-break: keep-all; }
 .row .hint { color: #6b7280; font-size: 14px; }

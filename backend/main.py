@@ -4,9 +4,11 @@
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Response
+from pydantic import BaseModel, Field
 
 import config
+import kakao as finder                              # 길찾기. 다른 길찾기로 바꿀 때는 이 줄만 고친다
 import subway                                       # ④ 서울시 API에서 가져오기 + 손질
 from calculator import build_plans, transfer_range  # ③ 계산 규칙
 from routes import ROUTES, find_route               # 경로 정보
@@ -51,3 +53,59 @@ def plans(route: str = ROUTES[0]["id"],
     # 노선마다 지금 평균 몇 분 늦는지 (모르면 null)
     delays = [{"line": leg["line"], "delay_min": subway.average_delay(t)} for leg, t in zip(found["legs"], trains)]
     return {**result, "delays": delays, **rules, "error": False}
+
+
+# ─────────────────────────────────────────────
+# 출발·도착으로 길찾기 (위의 /api/plans와는 이어져 있지 않다)
+# ─────────────────────────────────────────────
+# 검색어와 좌표는 집 위치일 수 있다. 주소(URL)는 접속 기록에 남으므로, POST로 받아서 요청의 본문에 담는다.
+class PlaceQuery(BaseModel):
+    query: str = Field(min_length=1, max_length=100)
+
+
+class Place(BaseModel):
+    lat: float = Field(ge=-90, le=90)     # 위도
+    lng: float = Field(ge=-180, le=180)   # 경도
+
+
+class Trip(BaseModel):
+    start: Place
+    end: Place
+
+
+def search(response: Response, name: str, work) -> dict:
+    """길찾기 일(work)을 한 번 하고 {name: 결과, "error": 실패 종류 또는 None}으로 돌려준다.
+
+    결과는 서버에 저장하지 않고, 로그에는 실패한 종류만 남긴다.
+    """
+    response.headers["Cache-Control"] = "no-store"   # 브라우저나 중간 서버도 저장하지 말라는 표시
+    try:
+        return {name: work(), "error": None}
+    except finder.SearchError as e:
+        kind = e.kind
+        print("길찾기 실패:", kind)
+    except Exception as e:   # 응답 모양이 갑자기 바뀐 경우 등. 내용은 빼고 종류만 남긴다
+        kind = "failed"
+        print("길찾기 실패:", type(e).__name__)
+    return {name: [], "error": kind}
+
+
+@app.post("/api/places")
+def places(body: PlaceQuery, response: Response):
+    """장소 후보. 예) {"places": [{"name", "address", "lat", "lng"}], "error": null}"""
+    query = body.query.strip()
+    if not query:
+        return {"places": [], "error": "none"}
+    return search(response, "places", lambda: finder.find_places(query))
+
+
+@app.post("/api/directions")
+def directions(body: Trip, response: Response):
+    """추천 경로. 예) {"directions": [{"total_min", "outer_walk_min", "legs", "transfers"}], "error": null}
+
+    error: "none" 결과 없음, "same" 출발과 도착이 같음, "limit" 한도 초과, "failed" 연결 실패
+    """
+    a, b = body.start, body.end
+    if max(abs(a.lat - b.lat), abs(a.lng - b.lng)) < config.SAME_PLACE_DEG:
+        return {"directions": [], "error": "same"}   # 물어볼 필요가 없으니 한도를 쓰지 않는다
+    return search(response, "directions", lambda: finder.find_routes(a.model_dump(), b.model_dump()))

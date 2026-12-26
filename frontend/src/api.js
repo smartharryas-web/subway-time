@@ -25,3 +25,35 @@ export async function getPlans(routeId, pace) {
     return { past: null, upcoming: [], error: true } // 서버 연결 실패 → 화면은 --:--
   }
 }
+
+// ── 출발·도착 길찾기 ──
+// 검색어와 좌표는 집 위치일 수 있다. 주소(URL)에 남지 않게 POST로 보낸다.
+async function postJson(url, body) {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (!res.ok) throw new Error(`서버 오류 ${res.status}`)
+  return await res.json()
+}
+
+// 장소 후보. 예) { places: [{ name, address, lat, lng }], error: null }
+export async function searchPlaces(query) {
+  try {
+    return await postJson('/api/places', { query })
+  } catch {
+    return { places: [], error: 'failed' }
+  }
+}
+
+// 추천 경로. 하루 한도를 모두가 나눠 쓰므로 "경로 찾기"를 눌렀을 때만 부른다.
+// 이름과 주소는 필요 없으니 좌표만 보낸다
+export async function findDirections(start, end) {
+  const point = (place) => ({ lat: place.lat, lng: place.lng })
+  try {
+    return await postJson('/api/directions', { start: point(start), end: point(end) })
+  } catch {
+    return { directions: [], error: 'failed' }
+  }
+}

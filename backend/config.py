@@ -33,6 +33,9 @@ GYEONGUI_STATION = "왕십리"
 GYEONGUI_LINE_NAME = "경의중앙선"  # 실시간 위치 API에 넣는 노선 이름
 GYEONGUI_POS_UPDN = "0"           # 위치 API의 방향 값: "0" = 상행(이촌 쪽)
 
+# 길찾기: 출발과 도착의 위도·경도 차이가 이보다 작으면 같은 곳으로 본다 (0.0001도 = 약 10미터)
+SAME_PLACE_DEG = 0.0001
+
 TIMEZONE = "Asia/Seoul"  # 한국 시간 기준으로 계산
 
 # 경의중앙선은 남은 시간(barvlDt)이 0으로 와서, 실시간 위치 API로 열차가 있는 역을 알아낸 뒤
