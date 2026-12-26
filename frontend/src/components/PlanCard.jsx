@@ -25,7 +25,10 @@ function PlanCard({ plan, first, onOpen }) {
       <div>
         <div className="time">{plan.leave_at}</div>
         <div className="sub">
-          {inWords(plan.leave_in_min)} · 경의중앙 {plan.gyeongui_at_wangsimni}
+          {inWords(plan.leave_in_min)} · 환승 {plan.transfer_min}분
+        </div>
+        <div className="sub">
+          경의중앙 {plan.gyeongui_at_wangsimni}
           {statusText(plan)}
         </div>
       </div>

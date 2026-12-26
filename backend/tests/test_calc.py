@@ -1,8 +1,10 @@
 # 계산 규칙(calculator.py)이 맞게 동작하는지 확인하는 테스트.
 # 실행(backend 폴더에서): uv run pytest   (API를 부르지 않으니 키가 없어도 된다)
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
+
+import pytest
 
 from calculator import build_plans, transfer_level
 
@@ -89,3 +91,20 @@ def test_walk_time_moves_leave_time():
 
     # 도보 시간을 주지 않으면 4분
     assert build_plans(t("22:00"), LINE5, [g("22:34")])["upcoming"][0]["leave_at"] == "22:17"
+
+
+@pytest.mark.parametrize("minutes, seconds, shown, level, transfer", [
+    (1, 59, 1, "촉박", 6),    # 2분이 되기 직전 → 아직 촉박
+    (2, 0, 2, "적당", 7),     # 딱 2분 → 적당
+    (4, 59, 4, "적당", 9),    # 반올림하면 5분이지만, 초를 버려서 4분 → 등급 "적당"과 맞는다
+    (5, 0, 5, "여유", 10),    # 딱 5분 → 여유
+])
+def test_wait_level_and_transfer(minutes, seconds, shown, level, transfer):
+    # 22:22 5호선 → 왕십리 22:28 → 갈아타러 걷기 5분 → 22:33부터 기다림
+    gyeongui = g("22:33")
+    gyeongui["at"] += timedelta(minutes=minutes, seconds=seconds)
+    p = build_plans(t("22:00"), [t("22:22")], [gyeongui])["upcoming"][0]
+
+    assert (p["wait_gyeongui_min"], p["level"], p["transfer_min"]) == (shown, level, transfer)
+    assert p["transfer_walk_min"] + p["wait_gyeongui_min"] == p["transfer_min"]   # 화면의 합이 맞는지
+    assert p["leave_at"] == "22:17"   # 나갈 시각은 그대로

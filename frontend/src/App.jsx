@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { getPlans } from './api.js'
+import LevelGuide from './components/LevelGuide.jsx'
 import PlanCard from './components/PlanCard.jsx'
 import PlanDetail from './components/PlanDetail.jsx'
 import WalkPicker from './components/WalkPicker.jsx'
@@ -92,6 +93,7 @@ function App() {
             {showAll ? '접기' : `더보기 (${hiddenCount}개)`}
           </button>
         )}
+        <LevelGuide levels={data.levels} />
       </>
     )
   }

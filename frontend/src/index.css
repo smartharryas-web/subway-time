@@ -34,6 +34,10 @@ body { margin: 0; font-family: -apple-system, "Apple SD Gothic Neo", "Malgun Got
 .more { display: block; width: 100%; padding: 14px; border: 0; border-radius: 14px; cursor: pointer;
         background: #e5e7eb; color: #374151; font: inherit; font-size: 15px; font-weight: 600; }
 
+/* 목록 아래의 등급 기준 안내 */
+.guide { font-size: 13px; line-height: 1.7; color: #6b7280; margin: 14px 4px 0; word-break: keep-all; }
+.guide span { white-space: nowrap; }   /* "적당 2~5분 미만"이 중간에서 꺾이지 않게 */
+
 /* 촉박 / 적당 / 여유 표시 */
 .badge { white-space: nowrap; flex-shrink: 0; font-size: 14px; font-weight: 700; padding: 6px 12px; border-radius: 999px; }
 .촉박 { background: #fde8e8; color: #c81e1e; }
@@ -47,5 +51,5 @@ body { margin: 0; font-family: -apple-system, "Apple SD Gothic Neo", "Malgun Got
 .detail { background: #fff; border-radius: 16px; padding: 22px 20px; margin-top: 12px;
           box-shadow: 0 1px 2px rgba(0,0,0,.06); }
 .detail .big { font-size: 44px; font-weight: 700; margin: 4px 0 18px; }
-.row { font-size: 17px; line-height: 1.5; padding: 10px 0; border-top: 1px solid #eef0f3; }
+.row { word-break: keep-all; font-size: 17px; line-height: 1.5; padding: 10px 0; border-top: 1px solid #eef0f3; }
 .row .hint { color: #6b7280; font-size: 14px; }

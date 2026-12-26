@@ -164,3 +164,15 @@ def test_api_walk(monkeypatch):
     # 1~30분을 벗어나거나 숫자가 아니면 막는다
     for bad in ("0", "31", "-5", "abc", "4.5", ""):
         assert client.get(f"/api/plans?walk={bad}").status_code == 422, bad
+
+
+def test_api_sends_level_rules(monkeypatch):
+    # 화면이 기준 숫자를 config.py에서 받아 쓰는지. 오류일 때도 보낸다
+    rules = {"tight_under_min": config.TIGHT_UNDER_MIN, "relaxed_from_min": config.RELAXED_FROM_MIN}
+    monkeypatch.setattr(subway, "fetch_positions", lambda line: [])
+    assert TestClient(main.app).get("/api/plans").json()["levels"] == rules
+
+    def fail(now):
+        raise ConnectionError
+    monkeypatch.setattr(subway, "gyeongui_arrivals", fail)
+    assert TestClient(main.app).get("/api/plans").json()["levels"] == rules

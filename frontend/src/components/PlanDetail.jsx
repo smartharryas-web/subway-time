@@ -29,13 +29,18 @@ function PlanDetail({ plan, onBack }) {
         <div className="row">🚶 {walkText(plan)}</div>
         <div className="row">
           🚇 5호선 장한평 {plan.line5_at_jangpyeong} → 왕십리 {plan.line5_at_wangsimni}
+          <div className="hint">장한평역 여유 {plan.wait_line5_min}분</div>
+        </div>
+        {/* 환승 = 5호선이 왕십리에 온 때부터 경의중앙선이 왕십리에 올 때까지 */}
+        <div className="row">
+          🔁 환승 {plan.transfer_min}분 · 왕십리 {plan.line5_at_wangsimni} → {plan.gyeongui_at_wangsimni}
+          <div className="hint">
+            갈아타러 걷기 {plan.transfer_walk_min}분 + 기다림 {plan.wait_gyeongui_min}분
+          </div>
         </div>
         <div className="row">
           🚆 경의중앙선 왕십리 {plan.gyeongui_at_wangsimni}{' '}
           <span className="hint">({whereText(plan)})</span>
-        </div>
-        <div className="row">
-          ⏱ 예상 대기: 5호선 {plan.wait_line5_min}분 · 경의중앙선 {plan.wait_gyeongui_min}분
         </div>
       </div>
     </div>

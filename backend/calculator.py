@@ -67,7 +67,9 @@ def pick_good(combos: list[dict]) -> list[dict]:
 
 def to_json(c: dict, now: datetime, is_past: bool) -> dict:
     """조합 하나를 화면에 보내기 좋은 모양(글자·숫자)으로 바꾼다."""
-    wait_g = round(c["wait"].total_seconds() / 60)
+    # 왕십리에서 기다리는 시간. 초는 버린다. 예) 4분 40초 → 4분
+    # 반올림하면 "5분"인데 등급은 "적당"(5분 미만)이 되어 기준과 안 맞아 보인다
+    wait_g = int(c["wait"].total_seconds() // 60)
     return {
         "leave_at": c["leave"].strftime("%H:%M"),
         "leave_in_min": int((c["leave"] - now).total_seconds() // 60),  # 몇 분 뒤 (지났으면 음수)
@@ -80,7 +82,11 @@ def to_json(c: dict, now: datetime, is_past: bool) -> dict:
         "gyeongui_status": c["gyeongui"].get("status", "live"),  # live 실시간 / timetable 시간표 / unknown 확인 안 됨
         "gyeongui_delay_min": c["gyeongui"].get("delay_min"),    # 시간표보다 늦은 분 (모르면 None)
         "wait_line5_min": config.BUFFER_MIN,       # 여유 1분 = 장한평 승강장에서 기다리는 시간
+        # 환승 = 5호선이 왕십리에 도착한 때부터 경의중앙선이 왕십리에 도착할 때까지 (갈아타러 걷기 + 기다림)
+        # 화면에 보이는 두 숫자를 더해서, 합이 항상 맞게 한다
+        "transfer_walk_min": config.TRANSFER_MIN,
         "wait_gyeongui_min": wait_g,
+        "transfer_min": config.TRANSFER_MIN + wait_g,
         "level": transfer_level(c["wait"].total_seconds() / 60),
         "is_past": is_past,
     }
