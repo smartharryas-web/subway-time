@@ -3,6 +3,7 @@
 import os
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -95,6 +96,15 @@ def test_restart_does_not_repeat_gap(monkeypatch):
     polls = [{"at": x, "route": "11-2", "ok": True, "buses": []} for x in times if not t("18:05:00", sat) < x < t("18:10:00", sat)]
     rows = record_bus.day_rows(sat, [*starts, *polls], {"11-2": {}}, t("20:00:00", sat))
     assert [(r[0], *r[10:]) for r in rows] == [("못 봄", "18:05:00", "18:10:00")]
+
+
+def test_lines_do_not_mix(monkeypatch, tmp_path):   # 여러 노선을 동시에 받아 같은 파일에 쓴다
+    monkeypatch.setattr(record_bus, "RAW", tmp_path)
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(lambda n: record_bus.save({"n": n, "long": "가" * 9000}), range(200)))
+    [file] = tmp_path.glob("*.jsonl")
+    assert len(file.read_text(encoding="utf-8").splitlines()) == 200
+    assert sorted(x["n"] for x in record_bus.read_day(file)) == list(range(200))
 
 
 def test_continues_after_line_was_cut(monkeypatch, tmp_path):

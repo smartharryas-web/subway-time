@@ -16,6 +16,7 @@ import argparse
 import csv
 import json
 import socket
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
@@ -42,10 +43,13 @@ def windows(day: date) -> list[tuple[datetime, datetime]]:
             for w in config.BUS_WINDOWS]
 
 
+_file_lock = threading.Lock()   # 여러 노선을 동시에 받으므로, 줄이 섞이지 않게 한 번에 하나씩 쓴다
+
+
 def save(line: dict) -> None:
     now = datetime.now(KST)
     RAW.mkdir(parents=True, exist_ok=True)
-    with (RAW / f"{now.date()}.jsonl").open("a", encoding="utf-8") as f:
+    with _file_lock, (RAW / f"{now.date()}.jsonl").open("a", encoding="utf-8") as f:
         f.write(json.dumps({"at": now.isoformat(timespec="seconds"), **line}, ensure_ascii=False) + "\n")
 
 
