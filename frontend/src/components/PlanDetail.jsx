@@ -28,6 +28,12 @@ function PlanDetail({ plan, onBack }) {
         <div className="big">{plan.leave_at}</div>
         <div className="row">🚶 {walkText(plan)}</div>
         <div className="row">
+          👟 총 도보 {plan.total_walk_min}분{' '}
+          <span className="hint">
+            (역까지 {plan.walk_to_station_min}분 + 환승 {plan.transfer_walk_min}분)
+          </span>
+        </div>
+        <div className="row">
           🚇 5호선 장한평 {plan.line5_at_jangpyeong} → 왕십리 {plan.line5_at_wangsimni}
           <div className="hint">장한평역 여유 {plan.wait_line5_min}분</div>
         </div>

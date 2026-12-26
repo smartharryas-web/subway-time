@@ -142,10 +142,10 @@ def test_error_is_not_cached(monkeypatch):
     assert subway.get_positions("5호선") == ["열차"]   # 바로 다시 시도해서 성공
 
 
-def test_api_walk(monkeypatch):
-    # 한 시간 뒤에 5호선, 그 13분 뒤에 경의중앙선이 온다고 하자
+def test_api_pace(monkeypatch):
+    # 한 시간 뒤에 5호선, 그 17분 뒤에 경의중앙선이 온다고 하자
     line5_at = datetime.now(subway.KST).replace(second=0, microsecond=0) + timedelta(minutes=60)
-    gyeongui = {"at": line5_at + timedelta(minutes=13), "station": "회기", "stops_away": 2,
+    gyeongui = {"at": line5_at + timedelta(minutes=17), "station": "회기", "stops_away": 2,
                 "train_no": "5142", "status": "live", "delay_min": 0}
     monkeypatch.setattr(subway, "line5_arrivals", lambda now: [line5_at])
     monkeypatch.setattr(subway, "gyeongui_arrivals", lambda now: [gyeongui])
@@ -157,25 +157,26 @@ def test_api_walk(monkeypatch):
     def expected(walk):   # 여유 1분 + 도보
         return (line5_at - timedelta(minutes=1 + walk)).strftime("%H:%M")
 
-    for walk in (1, 3, 4, 5, 30):
-        assert leave_at(f"?walk={walk}") == expected(walk)
-    assert leave_at("") == expected(4)   # 값이 없으면 4분
+    # 걸음 속도 → 역까지 걷는 시간(보통 4분)
+    for pace, walk in ((5, 2), (8, 3), (10, 4), (12, 5), (20, 8)):
+        assert leave_at(f"?pace={pace}") == expected(walk), pace
+    assert leave_at("") == expected(4)   # 값이 없으면 보통(10)
 
-    # 1~30분을 벗어나거나 숫자가 아니면 막는다
-    for bad in ("0", "31", "-5", "abc", "4.5", ""):
-        assert client.get(f"/api/plans?walk={bad}").status_code == 422, bad
+    # 5~20을 벗어나거나 숫자가 아니면 막는다
+    for bad in ("4", "21", "0", "-5", "abc", "10.5", ""):
+        assert client.get(f"/api/plans?pace={bad}").status_code == 422, bad
 
 
 def test_api_sends_rules(monkeypatch):
     # 화면이 등급 기준과 막대 범위를 config.py에서 받아 쓰는지. 오류일 때도 보낸다
-    transfer_range = {"min": config.TRANSFER_MIN, "max": config.TRANSFER_MIN + config.MAX_TRANSFER_WAIT_MIN}
+    transfer_range = {"min": 6, "max": 13}   # 느린 걸음: 갈아타러 걷기 6분 ~ 6 + 기다림 상한 7
     rules = {"tight_under_min": config.TIGHT_UNDER_MIN, "relaxed_from_min": config.RELAXED_FROM_MIN}
     monkeypatch.setattr(subway, "fetch_positions", lambda line: [])
-    r = TestClient(main.app).get("/api/plans").json()
+    r = TestClient(main.app).get("/api/plans?pace=12").json()
     assert (r["error"], r["levels"], r["transfer_range"]) == (False, rules, transfer_range)
 
     def fail(now):
         raise ConnectionError
     monkeypatch.setattr(subway, "gyeongui_arrivals", fail)
-    r = TestClient(main.app).get("/api/plans").json()
+    r = TestClient(main.app).get("/api/plans?pace=12").json()
     assert (r["error"], r["levels"], r["transfer_range"]) == (True, rules, transfer_range)

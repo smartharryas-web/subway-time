@@ -21,10 +21,10 @@ export function saveLimit(limit) {
   }
 }
 
-// 값을 막대 범위에 맞춘다. 맨 오른쪽(max)부터는 전체
+// 값이 막대 범위를 벗어나면 전체로 되돌린다. 맨 오른쪽(max)도 전체다
 export function fitLimit(limit, range) {
-  if (limit === null || !range || limit >= range.max) return null
-  return Math.max(limit, range.min)
+  if (limit === null || limit < range.min || limit >= range.max) return null
+  return limit
 }
 
 // 환승 시간이 limit 이하인 계획만 남긴다. 카드에 보이는 "환승 N분"과 같은 값으로 비교한다
