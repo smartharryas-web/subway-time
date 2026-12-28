@@ -1,7 +1,7 @@
 # 하루 시간표를 받아서 timetable.json으로 저장하는 도구 (서비스와 별개)
 # 실행(backend 폴더에서): uv run python update_timetable.py          ← 전부
 #                          uv run python update_timetable.py 5호선    ← 5호선만 (약 340번 부른다. 노선마다 역 수 × 6번)
-#                          uv run python update_timetable.py 경의중앙선 ← 경의중앙선만 (약 115번 부른다)
+#                          uv run python update_timetable.py 경의중앙선 ← 경의중앙선만 (약 115번 부른다. 철도공단 노선은 역 수 × 2번)
 # 중간에 끊기면 다시 실행한다. 받아 둔 역은 건너뛰고 이어서 받는다.
 #
 # 시간표는 자주 바뀌지 않으므로, 파일로 저장해 코드와 함께 올린다.
@@ -23,40 +23,14 @@ import requests
 
 import config
 import subway   # .env를 읽어 준다
+from rail_stations import RAIL_STATIONS
 from timetable import FILE, to_sec
 
 RAIL_KEY = (os.getenv("RAIL_API_KEY") or "").strip()
 RAIL_URL = "https://openapi.kric.go.kr/openapi/trainUseInfo/subwayTimetable"
 SEOUL_URL = "http://openapi.seoul.go.kr:8088"
 
-# 국가철도공단 노선: 역 코드와 이름. 문산 → 지평으로 달리는 순서대로 적었다. (경의중앙선 = 철도공단 노선 번호 K4)
-# 이름은 받을 때마다 서울시 역 목록과 맞는지 확인한다 (check_names).
-# 네 역은 서울시 목록과 번호가 다르다: 왕십리 K210(목록은 K116), 청량리 K209(K117), 효창공원앞 K311(K826), 신촌 P314(P312).
-# 왕십리와 청량리는 수인분당선과 같이 쓰는 역이라 그쪽 번호로 들어 있다. 확인한 근거는 SPEC.md §5에 있다
-RAIL_STATIONS = {
-    "K337": "임진강", "K336": "운천", "K335": "문산", "K334": "파주", "K333": "월롱", "K331": "금촌", "K330": "금릉",
-    "K329": "운정", "K328": "야당", "K327": "탄현", "K326": "일산", "K325": "풍산", "K324": "백마", "K323": "곡산",
-    "K322": "대곡", "K321": "능곡", "K320": "행신", "K319": "강매", "K318": "한국항공대", "K317": "수색",
-    "K316": "디지털미디어시티", "K315": "가좌", "K314": "홍대입구", "K313": "서강대", "K312": "공덕", "K311": "효창공원앞",
-    "K110": "용산", "K111": "이촌", "K112": "서빙고", "K113": "한남", "K114": "옥수", "K115": "응봉", "K210": "왕십리",
-    "K209": "청량리", "K118": "회기", "K119": "중랑", "K120": "상봉", "K121": "망우", "K122": "양원", "K123": "구리",
-    "K124": "도농", "K125": "양정", "K126": "덕소", "K127": "도심", "K128": "팔당", "K129": "운길산", "K130": "양수",
-    "K131": "신원", "K132": "국수", "K133": "아신", "K134": "오빈", "K135": "양평", "K136": "원덕", "K137": "용문",
-    "K138": "지평",
-    "P314": "신촌", "P313": "서울역",   # 가좌에서 갈라지는 서울역 갈래
-}
 RAIL_DAYS = {"1": "8", "3": "9"}   # 우리 요일 → 철도공단 요일. 토요일("7")은 데이터가 없다 → 휴일 시간표를 쓴다
-
-# 받은 시간표에서 역이 잘못 적힌 줄. (요일, 열차, 시각) → 맞는 역 코드
-# 2201번이 금릉에 05:20과 05:38, 두 번 선다고 적혀 있다. 뒤엣것은 백마(05:36)와 대곡(05:41) 사이라서 곡산이다
-RAIL_FIX = {("8", "K2201", "053800"): "K323"}
-
-
-def neighbors() -> set[tuple[str, str]]:
-    """바로 이웃한 두 역. 열차가 역을 건너뛴 채로 묶이지 않았는지 볼 때 쓴다"""
-    names = list(RAIL_STATIONS.values())
-    pairs = [*pairwise(names[:-2]), ("가좌", "신촌"), ("신촌", "서울역")]   # 마지막 두 역은 서울역 갈래
-    return {*pairs, *((b, a) for a, b in pairs)}
 
 
 # ─────────────────────────────────────────────
@@ -257,55 +231,79 @@ def add_passes(trains: dict[str, dict]) -> None:
 
 
 # ─────────────────────────────────────────────
-# 국가철도공단 노선 (지금은 경의중앙선)
+# 국가철도공단 노선 (config.py의 LINES에서 rail이 있는 노선). 역 목록은 rail_stations.py에 있다
 # ─────────────────────────────────────────────
-def call_rail(code: str, day_code: str) -> list[dict]:
+RAIL_LINES = [name for name, line in config.LINES.items() if line.get("rail")]
+
+
+def rail_paths(line: str) -> list[list[str]]:
+    """열차가 달리는 순서대로 적은 역 이름들. 첫 번째가 본선이고, 갈래가 있으면 그 뒤에 붙는다"""
+    info = RAIL_STATIONS[line]
+    branches = info.get("branches", [])
+    apart = {name for branch in branches for name in branch[1:]}   # 갈래의 첫 역은 본선에도 있는 역이다
+    return [[name for name in info["stations"].values() if name not in apart], *branches]
+
+
+def neighbors(line: str) -> set[tuple[str, str]]:
+    """바로 이웃한 두 역. 열차가 역을 건너뛴 채로 묶이지 않았는지 볼 때 쓴다"""
+    pairs = [pair for path in rail_paths(line) for pair in pairwise(path)]
+    return {*pairs, *((b, a) for a, b in pairs)}
+
+
+def call_rail(line: str, code: str, day_code: str) -> list[dict]:
+    rail = config.LINES[line]["rail"]
     res = requests.get(RAIL_URL, timeout=20, params={
-        "serviceKey": RAIL_KEY, "format": "json", "railOprIsttCd": "KR", "lnCd": "K4",
+        "serviceKey": RAIL_KEY, "format": "json", "railOprIsttCd": rail["company"], "lnCd": rail["code"],
         "stinCd": code, "dayCd": day_code})
     rows = res.json().get("body") or []
     if not rows:
-        raise RuntimeError(f"{RAIL_STATIONS[code]} 시간표가 비어 있습니다")
+        raise RuntimeError(f"{line} {RAIL_STATIONS[line]['stations'][code]} 시간표가 비어 있습니다")
+    if {(r["lnCd"], r["stinCd"], r["dayCd"]) for r in rows} != {(rail["code"], code, day_code)}:
+        raise RuntimeError(f"{line} {code}: 다른 역이나 다른 요일의 시간표가 왔습니다")
     return rows
 
 
-def check_names() -> None:
-    """RAIL_STATIONS의 이름과 번호를 서울시 역 목록과 비교한다. 다르면 멈춘다."""
-    rows = fetch_saved("경의중앙선_역목록", lambda: call_seoul("SearchSTNBySubwayLineInfo", "%20", "%20", quote("경의선")))
+def check_names(line: str) -> None:
+    """rail_stations.py의 이름과 번호를 서울시 역 목록과 비교한다. 다르면 멈춘다."""
+    list_name = config.LINES[line]["rail"]["list_name"]
+    rows = fetch_saved(f"{line}_역목록", lambda: call_seoul("SearchSTNBySubwayLineInfo", "%20", "%20", quote(list_name)))
     official = {r["STATION_NM"]: r["FR_CODE"] for r in rows}
-    if official.keys() != set(RAIL_STATIONS.values()):
-        raise RuntimeError(f"역 목록이 다릅니다: {official.keys() ^ set(RAIL_STATIONS.values())}")
-    different = {name for code, name in RAIL_STATIONS.items() if official[name] != code}
-    if different != {"왕십리", "청량리", "효창공원앞", "신촌"}:
-        raise RuntimeError(f"역 번호가 다릅니다: {different}")
+    stations, list_no = RAIL_STATIONS[line]["stations"], RAIL_STATIONS[line].get("list_no", {})
+    if official.keys() != set(stations.values()):
+        raise RuntimeError(f"{line} 역 목록이 다릅니다: {official.keys() ^ set(stations.values())}")
+    different = {name for code, name in stations.items() if official[name] != list_no.get(name, code)}
+    if different:
+        raise RuntimeError(f"{line} 역 번호가 다릅니다: {different}")
 
 
-def fetch_rail() -> dict[str, list[dict]]:
-    """경의중앙선의 모든 역 × 평일·휴일을 받는다. 요일("1" 평일, "3" 휴일) → 받은 줄들"""
-    check_names()
+def fetch_rail(line: str) -> dict[str, list[dict]]:
+    """한 노선의 모든 역 × 평일·휴일을 받는다. 요일("1" 평일, "3" 휴일) → 받은 줄들"""
+    check_names(line)
 
     def one(job: tuple[str, str]) -> list[dict]:
         code, tag = job
-        return fetch_saved(f"경의중앙선_{code}_{tag}", lambda: call_rail(code, RAIL_DAYS[tag]))
+        return fetch_saved(f"{line}_{code}_{tag}", lambda: call_rail(line, code, RAIL_DAYS[tag]))
     days = {}
     with ThreadPoolExecutor(3) as pool:   # 응답이 느려서 세 역씩 같이 받는다
         for tag in RAIL_DAYS:
-            days[tag] = [r for rows in pool.map(one, [(code, tag) for code in RAIL_STATIONS]) for r in rows]
-            print(f"경의중앙선 {tag} 받음", flush=True)
+            days[tag] = [r for rows in pool.map(one, [(code, tag) for code in RAIL_STATIONS[line]["stations"]]) for r in rows]
+            print(f"{line} {tag} 받음", flush=True)
     return days
 
 
-def make_rail_line(days: dict[str, list[dict]]) -> dict:
+def make_rail_line(line: str, days: dict[str, list[dict]]) -> dict:
     """역별로 받은 줄들을 열차별로 묶는다. make_line과 모양이 같고, 열차마다 역에 서 있는 시간(초)이 하나 더 붙는다.
 
     서 있는 시간: 첫 역과 마지막 역은 0, 급행이 서지 않고 지나가는 역은 None
     """
-    routes, made, near = [], {}, neighbors()
+    stations, fix, near = RAIL_STATIONS[line]["stations"], RAIL_STATIONS[line].get("fix", {}), neighbors(line)
+    extra_fare = config.LINES[line].get("extra_fare")
+    routes, made = [], {}
     for tag, rows in days.items():
         trains = {}
         for r in rows:
-            code = RAIL_FIX.get((r["dayCd"], r["trnNo"], r["arvTm"]), r["stinCd"])
-            trains.setdefault(r["trnNo"], []).append((to_sec(r["arvTm"] or r["dptTm"]), RAIL_STATIONS[code], r))
+            code = fix.get((r["dayCd"], r["trnNo"], r["arvTm"]), r["stinCd"])
+            trains.setdefault(r["trnNo"], []).append((to_sec(r["arvTm"] or r["dptTm"]), stations[code], r))
         made[tag] = []
         for no, stops in sorted(trains.items(), key=lambda x: min(x[1])[:2]):
             stops.sort(key=lambda x: x[:2])
@@ -320,17 +318,22 @@ def make_rail_line(days: dict[str, list[dict]]) -> dict:
                     stays.append(None)
                 else:
                     stays.append(to_sec(r["dptTm"]) - sec)
+            # 따로 표를 사야 하는 열차는 저장하지 않는다. 번호가 아니라 서는 역으로 알아낸다
+            # 예) 공항철도 직통열차 A1001: 서울역, 인천공항1터미널, 인천공항2터미널에만 선다
+            if extra_fare and None in stays and {name for name, stay in zip(route, stays) if stay is not None} <= set(extra_fare["stops"]):
+                continue
             if route not in routes:
                 routes.append(route)
-            # 번호 앞의 "K"를 떼면 실시간 위치 API의 번호와 같다. 짝수 = 상행("0", 문산 쪽), 홀수 = 하행("1")
-            no = no.removeprefix("K")
-            made[tag].append([no, str(int(no) % 2), routes.index(route), [sec for sec, _, _ in stops], stays])
+            # 짝수 = 상행("0"), 홀수 = 하행("1"). 예) 경의중앙선 5142 = 문산 쪽
+            made[tag].append([live_no(line, no), str(int(no[-1]) % 2), routes.index(route), [sec for sec, _, _ in stops], stays])
+        if len({t[0] for t in made[tag]}) != len(made[tag]):
+            raise RuntimeError("글자를 떼면 번호가 겹치는 열차가 있습니다")
     return {"routes": routes, "days": made}
 
 
 if __name__ == "__main__":
-    wanted = sys.argv[1:] or [*SEOUL_LINES, "경의중앙선"]
-    unknown = set(wanted) - {*SEOUL_LINES, "경의중앙선"}
+    wanted = sys.argv[1:] or [*SEOUL_LINES, *RAIL_LINES]
+    unknown = set(wanted) - {*SEOUL_LINES, *RAIL_LINES}
     if unknown:
         raise SystemExit(f"모르는 노선입니다: {', '.join(unknown)}")
     data = json.loads(FILE.read_text(encoding="utf-8"))   # 이번에 받지 않는 노선은 그대로 둔다
@@ -342,7 +345,7 @@ if __name__ == "__main__":
             if name in SEOUL_LINES:
                 data["lines"][name] = make_line(name, fetch_line(name))
             else:
-                data["lines"][name] = make_rail_line(fetch_rail())
+                data["lines"][name] = make_rail_line(name, fetch_rail(name))
             data["updated"][name] = date.today().isoformat()
     except Exception as e:
         # 오류 내용에는 인증키가 든 주소가 섞일 수 있어서, 직접 적은 안내(RuntimeError)가 아니면 종류만 출력한다.

@@ -32,14 +32,16 @@ NOT_SEEN_AFTER_MIN = 3
 # 나갈 시각을 계산할 수 있는 노선. 노선은 여기에만 적는다. 새 노선은 여기에 더하고 update_timetable.py로 시간표를 받는다
 # 이름은 실시간 위치 API와 카카오가 쓰는 이름과 같아야 한다
 #   short         좁은 카드에 쓰는 짧은 이름
-#   seoul_name    서울시 시간표 API가 쓰는 이름. None이면 국가철도공단에서 받는다
+#   seoul_name    서울시 시간표 API가 쓰는 이름. None이면 국가철도공단에서 받는다 (rail)
 #   show_delay    목록 맨 위에 "지금 평균 N분 지연"을 보여 줄지
 #   show_not_seen 떠났어야 하는데 안 보이는 열차를 빼지 않고 "확인 안 됨"으로 보여 줄지.
 #                 열차가 드문 노선은 한 대가 빠지면 많이 기다리게 된다
-# 서울시 시간표 API로 받는 노선에만 있는 것 (받아서 저장할 때 쓴다)
 #   letters       시간표의 열차 번호에 붙은 글자. 실시간 번호에는 없어서 뗀다. 예) 4호선 K4662, 3호선 3257K, 9호선 E9643(급행), 1호선 S118
+# 서울시 시간표 API로 받는 노선에만 있는 것 (받아서 저장할 때 쓴다)
 #   updn          시간표의 방향 숫자 → 실시간의 방향 숫자. 9호선만 다른 노선과 반대다
 #   express       급행이 있는지. 있으면 역에서 떠나는 시각과 급행이 지나치는 역도 저장한다
+# 국가철도공단에서 받는 노선에만 있는 것. 역 목록은 rail_stations.py에 적는다
+#   rail          company 운영 기관 코드, code 철도공단 노선 코드, list_name 서울시 역 목록에서 쓰는 노선 이름
 # 도는 노선에만 있는 것
 #   join          한 열차가 두 번 지나는 역. 여기서 끝난 열차가 번호만 바꾸어 계속 달린다. 예) 6호선 응암: 6160 → 6171
 #                 이 노선은 어느 쪽으로 도는지 헷갈리지 않게, 길찾기가 알려 준 "지나는 역"과 똑같이 지나는 열차만 고른다
@@ -68,7 +70,10 @@ LINES = {
             "letters": "", "updn": UPDN, "express": False},
     "9호선": {"short": "9호선", "icon": "🚇", "seoul_name": "09호선", "show_delay": True, "show_not_seen": False,
             "letters": "CE", "updn": {"1": "1", "2": "0"}, "express": True},
-    "경의중앙선": {"short": "경의중앙", "icon": "🚆", "seoul_name": None, "show_delay": True, "show_not_seen": True},
+    "경의중앙선": {"short": "경의중앙", "icon": "🚆", "seoul_name": None, "show_delay": True, "show_not_seen": True,
+              "letters": "K", "rail": {"company": "KR", "code": "K4", "list_name": "경의선"}},
+    "수인분당선": {"short": "수인분당", "icon": "🚆", "seoul_name": None, "show_delay": True, "show_not_seen": True,
+              "letters": "K", "rail": {"company": "KR", "code": "K1", "list_name": "수인분당선"}},
 }
 
 # 보통 역에 서 있는 시간(초). 이보다 오래 서기로 한 역에서는, 늦은 열차가 이만큼만 서고 떠나 지연을 줄일 수 있다

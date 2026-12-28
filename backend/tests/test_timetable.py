@@ -10,7 +10,9 @@ import config
 import subway
 import timetable
 import update_timetable
-from update_timetable import RAIL_STATIONS, make_line, make_rail_line
+import update_timetable
+from rail_stations import RAIL_STATIONS
+from update_timetable import make_line, make_rail_line
 
 NOW = datetime(2026, 12, 22, 20, 0, tzinfo=subway.KST)
 
@@ -203,21 +205,21 @@ def test_make_line_express_with_half_empty_rows():
         make_line("1호선", {"1": [*slow, *({**r, "TRAIN_NO": "K118"} for r in slow)]})
 
 
-def rail_rows(no, *stops, day="8"):
+def rail_rows(no, *stops, day="8", line="경의중앙선"):
     """철도공단 시간표 응답 흉내. stops = (역, 도착, 출발)"""
-    code = {name: c for c, name in RAIL_STATIONS.items()}
+    code = {name: c for c, name in RAIL_STATIONS[line]["stations"].items()}
     return [{"trnNo": no, "dayCd": day, "stinCd": code[name], "arvTm": come, "dptTm": go} for name, come, go in stops]
 
 
 def test_make_rail_line():
     a = rail_rows("K5002", ("회기", None, "235600"), ("청량리", "235900", "000000"), ("왕십리", None, "000330"), ("응봉", "000600", None))
-    made = make_rail_line({"1": a[::-1]})   # 역 순서가 뒤섞여 와도 맞춘다. 왕십리는 도착 시각이 없으니 서지 않는 역
+    made = make_rail_line("경의중앙선", {"1": a[::-1]})   # 역 순서가 뒤섞여 와도 맞춘다. 왕십리는 도착 시각이 없으니 서지 않는 역
     assert made == {"routes": [["회기", "청량리", "왕십리", "응봉"]],
                     "days": {"1": [["5002", "0", 0, [86160, 86340, 86610, 86760], [0, 60, None, 0]]]}}
     with pytest.raises(RuntimeError, match="역 순서"):   # 중간 역이 빠진 채로 왔다
-        make_rail_line({"1": [a[0], a[2], a[3]]})
+        make_rail_line("경의중앙선", {"1": [a[0], a[2], a[3]]})
     # 금릉이라고 잘못 적힌 줄은 곡산으로 고친다
-    fixed = make_rail_line({"1": rail_rows("K2201", ("백마", None, "053600"), ("금릉", "053800", "053830"), ("대곡", "054100", None))})
+    fixed = make_rail_line("경의중앙선", {"1": rail_rows("K2201", ("백마", None, "053600"), ("금릉", "053800", "053830"), ("대곡", "054100", None))})
     assert fixed["routes"] == [["백마", "곡산", "대곡"]]
 
 
@@ -654,3 +656,50 @@ def test_line2_branch_live():
     live = live2(no, "용두", came, trains[no]["updn"], end="성수지선")
     [x] = [x for x in line2("신설동", "성수", ["용두", "신답", "용답"], came, [live]) if x["status"] == "live"]
     assert (x["train_no"], x["delay_min"]) == (no, 1)
+
+
+# ── 철도공단 노선의 역 목록 확인
+def test_rail_station_list_must_match(monkeypatch):
+    official = [{"STATION_NM": name, "FR_CODE": RAIL_STATIONS["경의중앙선"]["list_no"].get(name, code)}
+                for code, name in RAIL_STATIONS["경의중앙선"]["stations"].items()]
+    monkeypatch.setattr(update_timetable, "fetch_saved", lambda name, call: official)
+    update_timetable.check_names("경의중앙선")
+    official[3] = {**official[3], "FR_CODE": "K999"}
+    with pytest.raises(RuntimeError, match="역 번호"):
+        update_timetable.check_names("경의중앙선")
+    official.pop()
+    with pytest.raises(RuntimeError, match="역 목록"):
+        update_timetable.check_names("경의중앙선")
+
+
+def test_every_rail_line_is_listed():
+    # config.py의 노선과 rail_stations.py의 역 목록이 짝이 맞고, 저장된 시간표도 그 역들로만 되어 있다
+    assert set(update_timetable.RAIL_LINES) == set(RAIL_STATIONS)
+    for line in update_timetable.RAIL_LINES:
+        near = update_timetable.neighbors(line)
+        for route in timetable.load()["lines"][line]["routes"]:
+            assert {*zip(route, route[1:])} <= near
+
+
+# ── 저장된 진짜 수인분당선 시간표로 확인
+def test_suin_express_does_not_stop(monkeypatch):
+    trains = timetable.line_trains("수인분당선", datetime(2026, 12, 28, 12, tzinfo=subway.KST))
+    express = {no for no, t in trains.items() if t["passes"]}
+    assert len(express) == 22
+
+    def who(board, alight):
+        return {x["train_no"] for x in real(monkeypatch, board, alight, 28, "04:30", "수인분당선")}
+    for board, alight in (("구성", "정자"), ("정자", "구성"), ("송도", "오이도"), ("오이도", "송도")):
+        found = who(board, alight)
+        assert len(found) > 60 and not found & express   # 급행이 서지 않는 역에서 타거나 내린다
+    assert who("수원", "정자") & express and who("인천", "오이도") & express
+
+
+def test_suin_and_line4_do_not_mix():
+    # 한대앞 ~ 오이도는 4호선과 선로를 같이 쓴다. 12-28에 수인분당선 실시간에 4호선 열차 4677, 4679번이 섞여 왔다
+    now = datetime(2026, 12, 28, 20, 45, tzinfo=subway.KST)
+    live = [{"trainNo": no, "statnNm": "초지", "statnTnm": "오이도", "trainSttus": "1", "updnLine": "1",
+             "recptnDt": "2026-12-28 20:44:56"} for no in ("4677", "4679")]
+    suin = {x["train_no"] for x in subway.line_arrivals("수인분당선", "한대앞", "오이도", now, live)}
+    line4 = {x["train_no"] for x in subway.line_arrivals("4호선", "한대앞", "오이도", now, [])}
+    assert suin and line4 and all(no[0] == "6" for no in suin) and all(no[0] == "4" for no in line4)
