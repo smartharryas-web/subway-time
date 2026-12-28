@@ -28,6 +28,7 @@ export function fitLimit(limit, range) {
 }
 
 // 환승 시간이 limit 이하인 계획만 남긴다. 카드에 보이는 "총 환승 시간"과 같은 값으로 비교한다
+// 버스 시각을 몰라서 환승 시간이 없는 계획(null)은 거르지 않고 항상 보여 준다
 export function filterPlans(plans, limit) {
-  return limit === null ? plans : plans.filter((p) => p.total_transfer_min <= limit)
+  return limit === null ? plans : plans.filter((p) => p.total_transfer_min === null || p.total_transfer_min <= limit)
 }

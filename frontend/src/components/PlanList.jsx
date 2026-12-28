@@ -5,7 +5,7 @@ import PlanCard from './PlanCard.jsx'
 import PlanDetail from './PlanDetail.jsx'
 import TransferSlider from './TransferSlider.jsx'
 import { filterPlans, fitLimit, loadLimit, saveLimit } from '../transfer.js'
-import { lastLeg } from '../words.js'
+import { busLeg, lastLeg } from '../words.js'
 
 const REFRESH_MS = 30000 // 30초마다 새로 불러온다
 const FIRST_COUNT = 5 // 처음에 보여 줄 앞으로의 계획 수. 나머지는 "더보기"를 누르면 나온다
@@ -15,9 +15,16 @@ function toList(data) {
   return [...(data.past ? [data.past] : []), ...data.upcoming]
 }
 
-// 계획을 구별하는 이름표: 마지막으로 타는 열차의 번호
+// 계획을 구별하는 이름표: 지하철만 타면 마지막 열차의 번호
+// 버스가 있으면 처음 타는 것의 번호. 처음 타는 버스를 아직 모르면 갈아탈 열차의 번호
 function planKey(plan) {
-  return lastLeg(plan).train_no
+  return (busLeg(plan) && plan.legs[0].train_no) || lastLeg(plan).train_no
+}
+
+// 보고 있던 계획을 새 목록에서 찾는다. 모르던 버스가 정해지면 이름표가 바뀌므로 모든 구간의 번호를 본다
+function findSame(plans, prev) {
+  const key = planKey(prev)
+  return plans.find((p) => planKey(p) === key) ?? plans.find((p) => p.legs.some((leg) => leg.train_no === key))
 }
 
 // 목록 화면과 상세 화면. 화면이 보이는 동안 30초마다 새로 불러온다
@@ -46,7 +53,7 @@ function PlanList({ route, pace, onBack }) {
       setOpened(
         (prev) =>
           prev &&
-          (toList(next).find((p) => planKey(p) === planKey(prev)) ?? prev),
+          (findSame(toList(next), prev) ?? prev),
       )
     }
     // 다른 탭이나 앱으로 가면(hidden) 멈추고, 돌아오면 바로 한 번 부른 뒤 다시 30초마다 부른다
@@ -82,7 +89,10 @@ function PlanList({ route, pace, onBack }) {
 
   // 이 위치에서는 기다림이 길어도 "촉박" 기준보다 짧다 → 남은 계획이 모두 촉박
   const onlyTight =
-    limit !== null && upcoming.length > 0 && limit - range.min < data.levels.tight_under_min
+    limit !== null &&
+    upcoming.length > 0 &&
+    limit - range.min < data.levels.tight_under_min &&
+    upcoming.every((p) => p.level !== null) // 버스를 몰라서 등급이 없는 계획은 촉박이 아니다
 
   return (
     <div className="wrap list">
@@ -123,6 +133,9 @@ function PlanList({ route, pace, onBack }) {
             {data.live_failed.join(', ')} 실시간 정보를 못 받아 시간표로 보여 드려요
           </div>
         )}
+        {data.bus_failed && (
+          <div className="notice">버스 도착 정보를 못 받아 간격으로 보여 드려요</div>
+        )}
         {data.delays
           .filter((d) => d.delay_min > 0)
           .map((d) => (
@@ -146,7 +159,11 @@ function PlanList({ route, pace, onBack }) {
             {showAll ? '접기' : `더보기 (${hiddenCount}개)`}
           </button>
         )}
-        <LevelGuide levels={data.levels} />
+        <LevelGuide
+          levels={data.levels}
+          hasLevel={toList(data).some((p) => p.level !== null)}
+          noLevel={toList(data).some((p) => p.level === null)}
+        />
       </>
     )
   }

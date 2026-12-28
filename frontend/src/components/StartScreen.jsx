@@ -10,8 +10,18 @@ import {
 import DirectionSearch from './DirectionSearch.jsx'
 
 // 처음 나오는 화면. 위: 출발·도착으로 길찾기, 아래: 실시간으로 나갈 시각을 볼 수 있는 경로와 걸음 속도
-// route가 null이면 아직 서버에서 경로를 받는 중이다
-function StartScreen({ route, pace, onPaceChange, onStart, trip, onTripChange, onFound }) {
+// routes = 고를 수 있는 경로들, route = 고른 경로. null이면 아직 서버에서 경로를 받는 중이다
+function StartScreen({
+  routes,
+  route,
+  onRouteChange,
+  pace,
+  onPaceChange,
+  onStart,
+  trip,
+  onTripChange,
+  onFound,
+}) {
   const [choosing, setChoosing] = useState(false) // [바꾸기]를 눌러 선택지를 펼쳤는지
   const [typing, setTyping] = useState(false) // "직접 입력"을 골랐는지
   const [text, setText] = useState('') // 입력 칸에 적힌 글자
@@ -69,7 +79,19 @@ function StartScreen({ route, pace, onPaceChange, onStart, trip, onTripChange, o
       <DirectionSearch trip={trip} onTripChange={onTripChange} onFound={onFound} />
 
       <h2 className="section">실시간으로 나갈 시각을 볼 수 있는 경로</h2>
-      <div className="route">{route ? `${route.from} → ${route.to}` : '…'}</div>
+      <div className="routes">
+        {routes.length === 0 && <div className="route">…</div>}
+        {routes.map((r) => (
+          <button
+            key={r.id}
+            className={r === route ? 'route on' : 'route'}
+            aria-pressed={r === route}
+            onClick={() => onRouteChange(r)}
+          >
+            {r.from} → {r.to}
+          </button>
+        ))}
+      </div>
 
       <div className="pace">
         <div className="pace-now">

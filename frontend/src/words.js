@@ -3,6 +3,25 @@ export function lastLeg(plan) {
   return plan.legs[plan.legs.length - 1]
 }
 
+// 버스를 타는 구간. 없으면 undefined
+export function busLeg(plan) {
+  return plan.legs.find((leg) => leg.kind === 'bus')
+}
+
+// 타는 것의 이름. 예) "5호선", "502번". short면 좁은 카드에 쓰는 짧은 이름
+export function legName(leg, short = false) {
+  if (leg.kind === 'bus') return `${leg.line}번`
+  return short ? leg.line_short : leg.line
+}
+
+// 언제 올지 모르는 버스. 시각을 지어내지 않고 간격만 알려 준다
+// usual_at: 기록으로 알아낸 평소 시각. 아직 자료가 없어서 지금은 항상 비어 있다
+export function everyText(leg) {
+  if (leg.every.check_hours) return '버스 운행 확인 필요'
+  if (leg.usual_at) return `버스 평소 ${leg.usual_at}쯤`
+  return `버스 약 ${leg.every.every_min}분마다`
+}
+
 // 분을 읽기 쉽게 바꾼다. 예) 45 → "45분", 60 → "1시간", 135 → "2시간 15분"
 export function duration(min) {
   if (min < 60) return `${min}분`

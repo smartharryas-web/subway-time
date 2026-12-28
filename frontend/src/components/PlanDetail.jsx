@@ -1,33 +1,65 @@
 import { Fragment } from 'react'
-import { duration } from '../words.js'
+import { busLeg, duration, everyText, legName } from '../words.js'
 
 // 언제 나가야 하는지 알려 주는 문장
 function walkText(plan) {
+  if (plan.leave_at === null) return `늦어도 ${busLeg(plan).board_by}까지는 버스를 타세요`
   if (plan.is_past) return `${-plan.leave_in_min}분 전(${plan.leave_at})에 나갔어야 해요`
   if (plan.leave_in_min === 0) return `지금(${plan.leave_at}) 나가세요`
   return `지금부터 ${duration(plan.leave_in_min)} 뒤(${plan.leave_at})에 나가세요`
 }
 
-// 갈아탈 열차가 지금 어디 있는지
+// 갈아탈 열차나 버스가 지금 어디 있는지
 function whereText(leg) {
   if (leg.status === 'timetable') return '시간표 기준 · 아직 출발 전이라 지연을 몰라요'
   if (leg.status === 'no_live') return '시간표 기준 · 실시간 정보를 못 받아 지연을 몰라요'
   if (leg.status === 'unknown') return '확인 안 됨 · 늦거나 안 올 수 있어요'
+  if (leg.kind === 'bus') return leg.stops_away > 0 ? `현재 ${leg.stops_away}정류장 전` : '곧 도착'
   if (leg.stops_away === 0) return `지금 ${leg.board}에 있음`
   const late = leg.delay_min > 0 ? ` · ${leg.delay_min}분 지연` : ''
   return `현재 ${leg.stops_away}정거장 전 · ${leg.station}${late}`
 }
 
-// 타는 구간 한 줄. 첫 구간에는 승강장 여유를, 갈아탄 뒤의 구간에는 열차 위치를 함께 보여 준다
-function LegRow({ leg, isFirst, bufferMin }) {
+// 언제 올지 모르는 버스 구간. 시각 대신 간격과 탈 수 있는 노선을 보여 준다
+function EveryRow({ leg }) {
   return (
     <div className="row">
-      {leg.icon} {leg.line} {leg.board} {leg.board_at}
-      {leg.alight_at && ` → ${leg.alight} ${leg.alight_at}`}
+      {leg.icon} {everyText(leg)}
+      <div>
+        {leg.board} → {leg.alight}
+      </div>
+      <div className="hint">
+        {leg.every.check_hours
+          ? '첫차 전이거나 막차 뒤일 수 있어요. 버스 앱에서 확인해 주세요'
+          : '아래 버스 중 먼저 오는 것을 타세요'}
+      </div>
+      <div className="hint">
+        평일 배차간격:{' '}
+        {leg.every.lines.map((x, i) => (
+          <Fragment key={x.line}>
+            {i > 0 && ' · '}
+            <span className="keep">
+              {x.line}번 {x.every_min}분
+            </span>
+          </Fragment>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+// 타는 구간 한 줄. 첫 구간에는 기다리는 여유를, 갈아탄 뒤의 구간에는 지금 위치를 함께 보여 준다
+function LegRow({ leg, isFirst, bufferMin }) {
+  if (leg.every) return <EveryRow leg={leg} />
+  const isBus = leg.kind === 'bus'
+  return (
+    <div className="row">
+      {leg.icon} {legName(leg)} {leg.board} {leg.board_at}
+      {leg.alight_at && ` → ${leg.alight} ${leg.alight_at}${leg.alight_estimated ? '쯤' : ''}`}
       {isFirst ? (
         <div className="hint">
-          {leg.board}역 여유 {bufferMin}분
-          {leg.status === 'no_live' && ` · ${whereText(leg)}`}
+          {isBus ? '정류장' : `${leg.board}역`} 여유 {bufferMin}분
+          {(isBus || leg.status === 'no_live') && ` · ${whereText(leg)}`}
         </div>
       ) : (
         <>
@@ -39,14 +71,30 @@ function LegRow({ leg, isFirst, bufferMin }) {
   )
 }
 
-// 환승 한 줄. 환승 = before 열차가 환승역에 온 때부터 after 열차가 환승역에 올 때까지
+// 환승 한 줄. 환승 = before가 환승역에 온 때부터 after가 환승역에 올 때까지
+// 버스가 언제 올지 모르면 아는 쪽의 시각만 보여 준다
 function TransferRow({ transfer, before, after }) {
+  if (transfer.wait_kind === 'every') {
+    return (
+      <div className="row">
+        🔁 환승 걷기 {transfer.walk_min}분 + 기다림 · {transfer.station}{' '}
+        {before.alight_at ? `${before.alight_at} 도착` : `${after.board_at} 출발`}
+        <div className="hint">버스가 언제 올지 아직 몰라서 기다리는 시간은 알 수 없어요</div>
+      </div>
+    )
+  }
+  const estimated = transfer.wait_kind === 'estimated'
   return (
     <div className="row">
-      🔁 환승 {transfer.transfer_min}분 · {transfer.station} {before.alight_at} → {after.board_at}
+      🔁 환승 {transfer.transfer_min}분{estimated && ' (추정)'} · {transfer.station} {before.alight_at}
+      {estimated && '쯤'}
+      {after.board_at && ` → ${after.board_at}`}
       <div className="hint">
         갈아타러 걷기 {transfer.walk_min}분 + 기다림 {transfer.wait_min}분
       </div>
+      {estimated && (
+        <div className="hint">버스가 오래 걸릴 때로 잡았어요. 일찍 내리면 앞 열차를 탈 수도 있어요</div>
+      )}
     </div>
   )
 }
@@ -54,7 +102,7 @@ function TransferRow({ transfer, before, after }) {
 // 카드를 누르면 나오는 상세 화면
 function PlanDetail({ plan, onBack }) {
   const walks = [
-    `역까지 ${plan.walk_to_station_min}분`,
+    `${plan.legs[0].kind === 'bus' ? '정류장' : '역'}까지 ${plan.walk_to_station_min}분`,
     ...plan.transfers.map((t) => `환승 ${t.walk_min}분`),
   ]
 
@@ -64,8 +112,15 @@ function PlanDetail({ plan, onBack }) {
         ← 목록
       </span>
       <div className="detail">
-        <span className={`badge ${plan.level}`}>환승 {plan.level}</span>
-        <div className="big">{plan.leave_at}</div>
+        {plan.level && <span className={`badge ${plan.level}`}>환승 {plan.level}</span>}
+        <div className="big">
+          {plan.leave_at ?? (
+            <>
+              {busLeg(plan).board_by}
+              <small>까지 버스 타기</small>
+            </>
+          )}
+        </div>
         <div className="row">🚶 {walkText(plan)}</div>
         <div className="row">
           👟 총 도보 {plan.total_walk_min}분 <span className="hint">({walks.join(' + ')})</span>
