@@ -69,7 +69,8 @@ def test_can_plan():
     (found(leg("신분당선", "양재", "강남"), leg("4호선", "사당", "이촌")), "신분당선은 아직"),
     (found(leg("공항철도", "공덕", "서울역"), walks=()), "공항철도는 아직"),
     (found(leg("502", "가", "나", kind="bus"), walks=()), "버스가"),
-    (found(TO_GONGDEOK, TO_ICHON, leg("4호선", "이촌", "사당"), walks=(4, 2)), "2번"),
+    (found(*[TO_GONGDEOK, TO_ICHON] * 2, TO_GONGDEOK, walks=(4, 2, 3, 1)), "4번이에요. 지금은 3번까지"),
+    (found(TO_GONGDEOK, TO_ICHON, leg("4호선", "이촌", "사당"), walks=(4, 0)), "갈아타며 걷는"),   # 하나라도 모르면
     (found(leg("5호선", "광화문역", "공덕"), walks=()), "역을 찾지"),          # 비슷한 이름으로 짐작하지 않는다
     (found(leg("5호선", "이촌", "공덕"), walks=()), "역을 찾지"),              # 다른 노선에만 있는 역
     (found(leg("5호선", "마천", "상일동"), walks=()), "역을 찾지"),            # 두 갈래 사이는 갈아타야 한다
@@ -111,6 +112,31 @@ def test_one_transfer_uses_given_walk():
     p = body["upcoming"][0]
     assert p["transfers"][0]["station"] == "공덕" and p["transfers"][0]["walk_min"] == 5
     assert p["level"] in ("촉박", "적당", "여유")
+
+
+def test_two_transfers(monkeypatch):
+    asked = []
+    def fetch(line):
+        asked.append(line)
+        if line == "경의중앙선":
+            raise ConnectionError
+        return []
+    monkeypatch.setattr(subway, "fetch_positions", fetch)
+    # 5호선 → 경의중앙선 → 5호선. 같은 노선은 한 번만 부르고, 실패한 노선만 시간표로 보여 준다
+    body = ask(found(TO_GONGDEOK, leg("경의중앙선", "공덕", "왕십리"), leg("5호선", "왕십리", "장한평"), walks=(4, 5))).json()
+    assert asked == ["5호선", "경의중앙선"] and body["live_failed"] == ["경의중앙선"]
+    assert [x["line"] for x in body["delays"]] == ["5호선", "경의중앙선"]
+    assert (body["reason"], body["error"], body["transfer_range"]) == (None, False, {"min": 9, "max": 23})
+    p = body["upcoming"][0]
+    assert [t["station"] for t in p["transfers"]] == ["공덕", "왕십리"] and len(p["legs"]) == 3
+
+
+def test_express_that_arrives_first():
+    # 광화문 → 여의도 → 신논현: 9호선 급행이 나중에 와도 먼저 도착하면 급행을 고른다
+    body = ask(found(leg("5호선", "광화문", "여의도"), leg("9호선", "여의도", "신논현"), walks=(4,))).json()
+    faster = [p for p in body["upcoming"] if p["transfers"][0]["slower"]]
+    assert len(faster) > 20
+    assert all(p["transfers"][0]["wait_min"] <= 7 and p["transfers"][0]["slower"]["late_min"] >= 1 for p in faster)
 
 
 def test_same_result_as_fixed_route():

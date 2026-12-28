@@ -28,8 +28,8 @@ function findSame(plans, prev) {
 
 // 목록 화면과 상세 화면. 화면이 보이는 동안 30초마다 새로 불러온다
 // ask = 계획을 물어보는 함수. 이 함수가 바뀌면(경로, 걸음 속도, 걷는 시간) 바로 다시 불러온다
-// top(data) = 제목 아래에 더 보여 줄 것, source = 맨 아래의 출처 표시. 둘 다 추천 경로에서만 쓴다
-function PlanList({ from, to, ask: askPlans, backText, onBack, top, source }) {
+// top(data) = 제목 아래에 더 보여 줄 것, source = 맨 아래의 출처 표시, found = 카드에 도착 시각도 보여 줄지. 모두 추천 경로에서만 쓴다
+function PlanList({ from, to, ask: askPlans, backText, onBack, top, source, found = false }) {
   const [data, setData] = useState(null) // 서버에서 받은 계획 목록
   const [opened, setOpened] = useState(null) // 열어 본 계획 (마지막으로 받은 내용을 그대로 보관)
   const [showAll, setShowAll] = useState(false) // "더보기"를 눌렀는지
@@ -155,6 +155,7 @@ function PlanList({ from, to, ask: askPlans, backText, onBack, top, source }) {
             key={planKey(plan)}
             plan={plan}
             first={plan === upcoming[0]}
+            found={found}
             onOpen={() => setOpened(plan)}
           />
         ))}

@@ -1,3 +1,4 @@
+import { Fragment } from 'react'
 import { busLeg, duration, everyText, lastLeg, legName } from '../words.js'
 
 // "7분 뒤" / "지금" / "3분 전" 처럼 바꿔 주는 함수
@@ -21,7 +22,7 @@ function legText(leg) {
   return `${legName(leg, true)} ${leg.board_at}${statusText(leg)}`
 }
 
-// 카드 오른쪽의 환승 시간
+// 카드 오른쪽의 환승 시간. 정해 둔 경로에서만 쓴다 (모두 한 번 갈아탄다)
 function Transfer({ plan }) {
   const [transfer] = plan.transfers
   if (plan.total_transfer_min === null) {
@@ -39,8 +40,36 @@ function Transfer({ plan }) {
   )
 }
 
-// 목록의 카드 한 장
-function PlanCard({ plan, first, onOpen }) {
+// 찾은 경로의 카드 아래쪽: 마지막 역 도착 시각과 환승역마다 걸리는 시간. 촉박한 환승은 빨간 글자로 보여 준다
+// 예) "09:36 김포공항 도착", "총 환승 11분 · 사당 6분, 이촌 5분"
+function More({ plan }) {
+  const last = lastLeg(plan)
+  const slower = plan.transfers.at(-1)?.slower // 먼저 오지만 더 늦게 도착하는 열차들
+  return (
+    <div className="card-more">
+      <div>
+        <b>{last.alight_at}</b> {last.alight} 도착
+      </div>
+      {slower && <div className="faster">먼저 오는 열차보다 {slower.late_min}분 빨라요</div>}
+      {plan.transfers.length > 0 && (
+        <div>
+          총 환승 {plan.total_transfer_min}분 ·{' '}
+          {plan.transfers.map((t, i) => (
+            <Fragment key={i}>
+              {i > 0 && ', '}
+              <span className={t.level === '촉박' ? 'keep tight' : 'keep'}>
+                {t.station} {t.transfer_min}분
+              </span>
+            </Fragment>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+// 목록의 카드 한 장. found = 길찾기로 찾은 경로인지
+function PlanCard({ plan, first, found, onOpen }) {
   const bus = busLeg(plan)
   const legs = bus ? plan.legs : [lastLeg(plan)] // 버스가 있으면 두 구간을 모두 보여 준다
   const sure = (bus ?? lastLeg(plan)).status === 'live' // 아니면 점선 테두리
@@ -72,8 +101,9 @@ function PlanCard({ plan, first, onOpen }) {
       </div>
       <div className="side">
         {plan.level && <span className={`badge ${plan.level}`}>{plan.level}</span>}
-        {plan.transfers.length > 0 && <Transfer plan={plan} />}
+        {!found && plan.transfers.length > 0 && <Transfer plan={plan} />}
       </div>
+      {found && <More plan={plan} />}
     </div>
   )
 }

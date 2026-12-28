@@ -74,7 +74,8 @@ function LegRow({ leg, isFirst, isOnly, bufferMin }) {
 
 // 환승 한 줄. 환승 = before가 환승역에 온 때부터 after가 환승역에 올 때까지
 // 버스가 언제 올지 모르면 아는 쪽의 시각만 보여 준다
-function TransferRow({ transfer, before, after }) {
+// tightest = 여러 번 갈아탈 때 가장 촉박한 환승인지. 그 줄만 색을 넣어 눈에 띄게 한다
+function TransferRow({ transfer, before, after, many, tightest }) {
   if (transfer.wait_kind === 'every') {
     return (
       <div className="row">
@@ -86,13 +87,20 @@ function TransferRow({ transfer, before, after }) {
   }
   const estimated = transfer.wait_kind === 'estimated'
   return (
-    <div className="row">
+    <div className={tightest ? 'row tightest' : 'row'}>
+      {many && <span className={`badge small ${transfer.level}`}>{transfer.level}</span>}
       🔁 환승 {transfer.transfer_min}분{estimated && ' (추정)'} · {transfer.station} {before.alight_at}
       {estimated && '쯤'}
       {after.board_at && ` → ${after.board_at}`}
       <div className="hint">
         갈아타러 걷기 {transfer.walk_min}분 + 기다림 {transfer.wait_min}분
       </div>
+      {transfer.slower && (
+        <div className="slower">
+          {transfer.slower.board_at.join(', ')} 열차는 먼저 와도 {transfer.slower.late_min}분 늦게 도착해요. 보내고{' '}
+          {after.board_at} 열차를 타세요
+        </div>
+      )}
       {estimated && (
         <div className="hint">버스가 오래 걸릴 때로 잡았어요. 일찍 내리면 앞 열차를 탈 수도 있어요</div>
       )}
@@ -107,13 +115,21 @@ function PlanDetail({ plan, onBack }) {
     ...plan.transfers.map((t) => `환승 ${t.walk_min}분`),
   ]
 
+  const many = plan.transfers.length > 1
+  // 가장 촉박한 환승 = 전체 등급과 등급이 같은 것 중 기다림이 가장 짧은 것. 모두 여유로우면 표시하지 않는다
+  const shortest = Math.min(...plan.transfers.map((t) => t.wait_min))
+  const isTightest = (t) => many && plan.level !== '여유' && t.level === plan.level && t.wait_min === shortest
+  const tightest = plan.transfers.find(isTightest)
+  // 예) "환승 적당", 여러 번이면 "왕십리 환승 촉박" 또는 "환승 모두 여유"
+  const levelText = tightest ? `${tightest.station} 환승 ${plan.level}` : many ? `환승 모두 ${plan.level}` : `환승 ${plan.level}`
+
   return (
     <div>
       <span className="back" onClick={onBack}>
         ← 목록
       </span>
       <div className="detail">
-        {plan.level && <span className={`badge ${plan.level}`}>환승 {plan.level}</span>}
+        {plan.level && <span className={`badge ${plan.level}`}>{levelText}</span>}
         <div className="big">
           {plan.leave_at ?? (
             <>
@@ -131,7 +147,8 @@ function PlanDetail({ plan, onBack }) {
           <Fragment key={i}>
             <LegRow leg={leg} isFirst={i === 0} isOnly={plan.legs.length === 1} bufferMin={plan.buffer_min} />
             {plan.transfers[i] && (
-              <TransferRow transfer={plan.transfers[i]} before={leg} after={plan.legs[i + 1]} />
+              <TransferRow transfer={plan.transfers[i]} before={leg} after={plan.legs[i + 1]} many={many}
+                tightest={isTightest(plan.transfers[i])} />
             )}
           </Fragment>
         ))}

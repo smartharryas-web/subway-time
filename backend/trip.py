@@ -60,8 +60,8 @@ def make_route(found: dict, now: datetime, my_walk_min: int | None = None) -> di
     legs, transfers = found["legs"], found["transfers"]
     if any(leg["kind"] != "subway" for leg in legs):
         raise Cannot("버스가 들어 있어요")
-    if len(legs) > 2:
-        raise Cannot(f"갈아타는 곳이 {len(legs) - 1}번이에요. 지금은 한 번까지만 볼 수 있어요")
+    if len(legs) - 1 > config.MAX_TRANSFERS:
+        raise Cannot(f"갈아타는 곳이 {len(legs) - 1}번이에요. 지금은 {config.MAX_TRANSFERS}번까지만 볼 수 있어요")
     made = [make_leg(leg, now) for leg in legs]
     # 걷는 시간이 없거나 0분이면 길찾기가 알려 주지 않은 것이다. 짧게 잡으면 열차를 놓치므로 계산하지 않는다
     if len(transfers) != len(legs) - 1 or any(not t["walk_min"] for t in transfers):

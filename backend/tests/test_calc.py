@@ -182,13 +182,13 @@ def test_names_come_from_route():
     assert p["transfers"][0]["station"] == "나역"
 
 
-@pytest.mark.parametrize("legs, transfers", [(0, 0), (1, 1), (3, 2), (2, 0), (2, 2)])
+@pytest.mark.parametrize("legs, transfers", [(0, 0), (1, 1), (5, 4), (2, 0), (2, 2)])
 def test_other_shapes_are_refused(legs, transfers):
-    # 환승이 없거나 한 번인 경로가 아니면 조용히 틀리게 계산하지 않고, 이유를 알려 주며 멈춘다
+    # 구간과 환승의 수가 맞지 않거나 네 번 갈아타면 조용히 틀리게 계산하지 않고, 이유를 알려 주며 멈춘다
     route = {**ROUTE, "legs": [ROUTE["legs"][0]] * legs, "transfers": ROUTE["transfers"] * transfers}
-    with pytest.raises(ValueError, match="환승이 없거나 한 번인 경로"):
+    with pytest.raises(ValueError, match="환승이 3번까지인 경로"):
         calculator.build_plans(t("22:00"), route, [[]] * legs)
-    with pytest.raises(ValueError, match="환승이 없거나 한 번인 경로"):
+    with pytest.raises(ValueError, match="환승이 3번까지인 경로"):
         transfer_range(route, 10)
 
 

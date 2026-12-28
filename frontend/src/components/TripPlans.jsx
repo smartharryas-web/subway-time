@@ -77,6 +77,7 @@ function TripPlans({ trip, direction, pace, onBack }) {
       onBack={onBack}
       top={top}
       source={SOURCE_TEXT}
+      found
     />
   )
 }

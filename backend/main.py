@@ -79,11 +79,15 @@ def calculate(found: dict, pace: int, now: datetime) -> dict:
         print("계산 실패:", type(e).__name__)
         return {"past": None, "upcoming": [], "delays": [], "live_failed": [], "bus_failed": False, **rules, "error": True}
     # 노선마다 지금 평균 몇 분 늦는지 (모르거나, 아직 화면에 보여 주지 않기로 한 노선이면 null)
-    delays = [{"line": o["line"], "delay_min": subway.average_delay(t) if o["show_delay"] else None}
-              for leg, t in zip(found["legs"], trains) for o in leg["options"] if o["kind"] == "subway"]
+    # 같은 노선을 두 번 타면 먼저 타는 구간의 값 하나만 보낸다
+    delays = {}
+    for leg, t in zip(found["legs"], trains):
+        for o in leg["options"]:
+            if o["kind"] == "subway" and o["line"] not in delays:
+                delays[o["line"]] = {"line": o["line"], "delay_min": subway.average_delay(t) if o["show_delay"] else None}
     # 실시간을 받지 못해 시간표로 보여 주는 노선들. 예) ["5호선"]. 모두 받았으면 빈 목록
     live_failed = [line for line, rows in live.items() if rows is None]
-    return {**result, "delays": delays, "live_failed": live_failed,
+    return {**result, "delays": list(delays.values()), "live_failed": live_failed,
             "bus_failed": not all(x[2] for x in rides), **rules, "error": False}   # bus_failed: 버스를 못 받아 "약 N분마다"로만 보여 준다
 
 
@@ -122,8 +126,8 @@ class FoundTransfer(BaseModel):
 
 
 class FoundTrip(BaseModel):
-    legs: list[FoundLeg] = Field(min_length=1, max_length=2)
-    transfers: list[FoundTransfer] = Field(max_length=1)
+    legs: list[FoundLeg] = Field(min_length=1, max_length=config.MAX_TRANSFERS + 1)
+    transfers: list[FoundTransfer] = Field(max_length=config.MAX_TRANSFERS)
     first_walk_min: int | None = Field(ge=0, le=180)             # 자동으로 구한 값. 걸음 속도를 적용한다
     my_walk_min: int | None = Field(default=None, ge=0, le=60)   # 직접 고친 값. 그대로 쓴다
     pace: int = Field(default=config.PACE_NORMAL, ge=config.PACE_LOWEST, le=config.PACE_HIGHEST)

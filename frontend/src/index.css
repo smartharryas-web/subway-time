@@ -89,6 +89,13 @@ body { margin: 0; font-family: -apple-system, "Apple SD Gothic Neo", "Malgun Got
 .card .side .badge { display: inline-block; }
 .card .transfer { font-size: 12px; color: #6b7280; margin-top: 8px; white-space: nowrap; }
 .card .transfer b { display: block; font-size: 20px; line-height: 1.2; color: #1d1f23; }
+/* 찾은 경로의 카드 아래쪽: 도착 시각과 환승역 */
+.card:has(.card-more) { flex-wrap: wrap; }
+.card-more { flex-basis: 100%; margin-top: 10px; padding-top: 10px; border-top: 1px solid #eef0f3; font-size: 14px; line-height: 1.6;
+             color: #4b5563; word-break: keep-all; overflow-wrap: anywhere; }
+.card-more b { color: #1d1f23; }
+.card-more .tight { color: #c81e1e; font-weight: 700; }
+.card-more .faster { color: #046c4e; }
 .card.first .time { font-size: 40px; }          /* 가장 빠른 계획은 더 크게 */
 .card.planned { background: #fafafa; box-shadow: none; border: 1px dashed #d1d5db; }  /* 시간표 기준: 아직 확정이 아님 */
 .card.past { opacity: .45; }                    /* 지나간 시각은 흐리게 */
@@ -170,4 +177,8 @@ button.back { border: 0; background: none; font: inherit; }
 .soon { font-size: 14px; line-height: 1.5; color: #374151; background: #f4f5f7; border-radius: 10px;
         padding: 10px 12px; margin-bottom: 14px; word-break: keep-all; }
 .row .hint { color: #6b7280; font-size: 14px; }
+/* 여러 번 갈아탈 때: 환승마다 등급, 가장 촉박한 환승은 줄 전체에 표시 */
+.badge.small { float: right; font-size: 13px; padding: 2px 10px; margin: 1px 0 0 8px; }
+.row.tightest { background: #fff7ed; box-shadow: inset 4px 0 0 #ea580c; margin: 0 -20px; padding: 10px 20px; }
+.row .slower { font-size: 14px; color: #046c4e; }
 .keep { white-space: nowrap; }   /* "11-2번 11분"이 중간에서 꺾이지 않게 */
