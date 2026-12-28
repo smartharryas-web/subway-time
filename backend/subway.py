@@ -52,7 +52,8 @@ def fetch_positions(line_name: str) -> list[dict]:
     """
     if not API_KEY:
         raise LiveError("인증키 없음", config.PAUSE_LONG_SEC)
-    url = f"{BASE_URL}/{API_KEY}/json/realtimePosition/0/100/{quote(line_name)}"
+    # 200 = 받을 열차 수. 1호선은 퇴근 시간에 94대까지 있어서 넉넉히 받는다
+    url = f"{BASE_URL}/{API_KEY}/json/realtimePosition/0/200/{quote(line_name)}"
     try:
         res = requests.get(url, timeout=5)
         body = res.json()
@@ -239,7 +240,7 @@ def lateness(train: dict, ride: dict, day: date, now: datetime) -> timedelta | N
 def late_at(ride: dict, here: str, late: timedelta, target: str) -> timedelta:
     """here역에 late만큼 늦게 온 열차가, target역에는 얼마나 늦게 올지.
 
-    출발 시각을 모르는 노선(서울교통공사 노선)은 끝까지 똑같이 늦는다고 본다.
+    출발 시각을 저장하지 않은 노선(급행이 없는 서울교통공사 노선)은 끝까지 똑같이 늦는다고 본다.
     출발 시각을 아는 노선은 역을 하나씩 지나며 두 가지를 따진다.
       1) 오래 서는 역에서는 보통 시간(30초)만 서고 떠나 지연을 줄일 수 있다
          예) 5분 서는 역에 6분 늦게 옴 → 30초만 서고 떠남 → 1분 30초 늦음

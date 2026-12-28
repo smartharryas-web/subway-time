@@ -141,7 +141,7 @@ def test_saved_file_and_day_types():
 def rows(no, inout, *stops):
     """시간표 API 응답 흉내. stops = (역, 도착, 출발)"""
     return [{"TRAIN_NO": no, "INOUT_TAG": inout, "STATION_NM": name, "ARRIVETIME": come, "LEFTTIME": go,
-             "SUBWAYSNAME": stops[0][0], "SUBWAYENAME": stops[-1][0]} for name, come, go in stops]
+             "SUBWAYSNAME": stops[0][0], "SUBWAYENAME": stops[-1][0], "EXPRESS_YN": "G"} for name, come, go in stops]
 
 
 def test_make_line_groups_by_train():
@@ -186,6 +186,21 @@ def test_make_line_express_without_passing_rows():
     assert (trains["9602"][3], trains["9602"][4]) == ([21660, 21780, 21840, 21900], [0, None, None, 0])
     assert made["routes"][trains["9604"][2]] == ["염창", "신목동", "선유도", "당산", "국회의사당", "여의도"]
     assert trains["9002"][4] == [0, 30, 180, 0]   # 선유도에서 3분 서서 급행을 먼저 보낸다
+
+
+def test_make_line_express_with_half_empty_rows():
+    # 1호선: 번호 앞의 K와 S를 떼고 네 자리로 맞춘다. 급행이 지나치는 역은 도착과 출발 중 한 칸에만 시각이 있다
+    fast = [{**r, "EXPRESS_YN": "D"} for r in rows("K1002", "1", ("부천", "00:00:00", "05:35:00"), ("구일", "00:00:00", "05:42:00"),
+            ("구로", "05:44:00", "00:00:00"), ("신도림", "05:46:00", "05:46:30"), ("용산", "05:59:00", "00:00:00"))]
+    slow = [{**r, "EXPRESS_YN": "G"} for r in rows("S118", "2", ("신도림", "00:00:00", "23:55:00"), ("구로", "23:59:30", "24:00:00"),
+            ("구일", "24:02:00", "24:02:30"), ("부천", "24:10:00", "00:00:00"))]
+    blank = {**slow[0], "STATION_NM": "용산", "ARRIVETIME": "00:00:00", "LEFTTIME": "24:00:00"}   # 급행이 아니면 빈 줄이다
+    made = make_line("1호선", {"1": [*fast, blank, *slow]})
+    a, b = made["days"]["1"]
+    assert (a[0], a[1], a[3], a[4]) == ("1002", "0", [20100, 20520, 20640, 20760, 21540], [0, None, None, 30, 0])
+    assert (b[0], b[1], b[4]) == ("0118", "1", [0, 30, 30, 0])
+    with pytest.raises(RuntimeError, match="겹치는"):   # K118과 S118이 같이 있으면 멈춘다
+        make_line("1호선", {"1": [*slow, *({**r, "TRAIN_NO": "K118"} for r in slow)]})
 
 
 def rail_rows(no, *stops, day="8"):
@@ -429,6 +444,40 @@ def test_line9_express_at_station_it_passes():
     [x] = [x for x in subway.line_arrivals("9호선", "당산", "여의도", came, [live]) if x["status"] == "live"]
     assert (x["train_no"], x["station"], x["delay_min"], x["gone"]) == (no, "등촌", 2, False)
     assert x["at"] == timetable.at(now.date(), ride["stops"]["당산"]) + timedelta(minutes=2)
+
+
+# ── 저장된 진짜 1호선 시간표로 확인 (갈래와 급행)
+def test_real_line1_branches(monkeypatch):
+    trains = timetable.line_trains("1호선", datetime(2026, 12, 23, 12, tzinfo=subway.KST))
+
+    def who(board, alight):
+        return {x["train_no"] for x in real(monkeypatch, board, alight, 23, "04:30", "1호선")}
+    ends = {b: {list(trains[no]["stops"])[-1] for no in who("구로", b)} for b in ("인천", "수원", "신창", "서동탄", "광명")}
+    assert ends["인천"] == {"인천"} and ends["신창"] == {"신창"} and ends["서동탄"] == {"서동탄"} and ends["광명"] == {"광명"}
+    assert "인천" not in ends["수원"] and "광명" not in ends["수원"]   # 다른 갈래로 가는 열차가 섞이지 않는다
+    assert who("구로", "신창") < who("구로", "수원") and not who("구로", "인천") & who("구로", "수원")
+    with pytest.raises(ValueError):   # 인천과 수원 사이는 갈아타야 한다
+        real(monkeypatch, "인천", "수원", 23, "04:30", "1호선")
+
+
+def test_real_line1_express(monkeypatch):
+    trains = timetable.line_trains("1호선", datetime(2026, 12, 23, 12, tzinfo=subway.KST))
+    express = {no for no, t in trains.items() if t["passes"]}
+    skip = {no for no in express if "도화" in trains[no]["passes"]}   # 도화를 지나치는 급행
+    dohwa = {x["train_no"] for x in real(monkeypatch, "도화", "구로", 23, "04:30", "1호선")}
+    bupyeong = {x["train_no"] for x in real(monkeypatch, "부평", "용산", 23, "04:30", "1호선")}
+    assert len(dohwa) > 100 and skip and not dohwa & skip and bupyeong & express and bupyeong - express
+
+
+def test_line1_jije_live_name():
+    # 실시간의 "지제"는 시간표의 "평택지제"다 (12-28에 받은 모양)
+    now = datetime(2026, 12, 28, 18, tzinfo=subway.KST)
+    ride = timetable.line_trains("1호선", now)["0676"]["stops"]
+    came = timetable.at(now.date(), ride["평택지제"]) + timedelta(minutes=1)
+    live = {"trainNo": "0676", "statnNm": "지제", "statnTnm": "광운대", "trainSttus": "1", "updnLine": "0",
+            "recptnDt": came.strftime("%Y-%m-%d %H:%M:%S")}
+    [x] = [x for x in subway.line_arrivals("1호선", "수원", "안양", came, [live]) if x["status"] == "live"]
+    assert (x["train_no"], x["station"]) == ("0676", "평택지제")
 
 
 def test_download_continues_where_it_stopped(monkeypatch, tmp_path):

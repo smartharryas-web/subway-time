@@ -129,9 +129,9 @@ def fetch_line(line: str) -> dict[str, list[dict]]:
 def live_no(line: str, no: str) -> str:
     """시간표의 열차 번호를 실시간 위치 API와 같게 맞춘다. 붙는 글자는 config.py의 LINES에 적혀 있다.
 
-    예) 4호선 "K4662" → "4662", 3호선 "3257K" → "3257", 9호선 "E9643" → "9643"
+    예) 4호선 "K4662" → "4662", 3호선 "3257K" → "3257", 9호선 "E9643" → "9643", 1호선 "S118" → "0118"
     """
-    return no.strip(config.LINES[line]["letters"])
+    return no.strip(config.LINES[line]["letters"]).zfill(4)   # 실시간 번호는 앞을 0으로 채운 네 자리다
 
 
 def make_line(line: str, days: dict[str, list[dict]]) -> dict:
@@ -147,13 +147,18 @@ def make_line(line: str, days: dict[str, list[dict]]) -> dict:
         for r in rows:
             # 첫 역에는 도착 시각이, 마지막 역에는 출발 시각이 없다 → 첫 역만 출발, 나머지는 도착 시각을 쓴다
             is_first = r["STATION_NM"] == r["SUBWAYSNAME"]
-            if r["ARRIVETIME"] == "00:00:00" and not is_first:
+            is_end = is_first or r["STATION_NM"] == r["SUBWAYENAME"]
+            # 1호선 급행이 지나치는 역은 도착과 출발 중 한 칸에만 시각이 있다. 예) K1002, 구일, 출발 05:42:00
+            # "00:00:00"은 빈칸이라는 뜻이다. 진짜 자정은 "24:00:00"으로 온다
+            is_pass = (info["express"] and r["EXPRESS_YN"] == "D" and not is_end
+                       and (r["ARRIVETIME"] == "00:00:00") != (r["LEFTTIME"] == "00:00:00"))
+            if r["ARRIVETIME"] == "00:00:00" and not is_first and not is_pass:
                 continue   # 첫 역이 아닌데 도착 시각이 없는 빈 줄. 예) 안산에서 떠나는 4310번에 붙어 있는 "오이도"
             t = trains.setdefault(r["TRAIN_NO"], {"inout": r["INOUT_TAG"], "stops": [],
                                                   "ends": (r["SUBWAYSNAME"], r["SUBWAYENAME"])})
-            sec = to_sec(r["LEFTTIME"] if is_first else r["ARRIVETIME"])
-            is_end = is_first or r["STATION_NM"] == r["SUBWAYENAME"]
-            t["stops"].append((sec, r["STATION_NM"], 0 if is_end else to_sec(r["LEFTTIME"]) - sec))
+            sec = to_sec(r["LEFTTIME"] if is_first or r["ARRIVETIME"] == "00:00:00" else r["ARRIVETIME"])
+            stay = 0 if is_end else None if is_pass else to_sec(r["LEFTTIME"]) - sec
+            t["stops"].append((sec, r["STATION_NM"], stay))
         for no, t in trains.items():
             t["stops"].sort(key=lambda x: x[:2])
             t["route"] = [name for _, name, _ in t["stops"]]
