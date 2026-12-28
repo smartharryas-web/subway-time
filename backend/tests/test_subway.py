@@ -300,7 +300,7 @@ def test_api_pace(monkeypatch):
     line5_train = {"at": line5_at, "alight_at": line5_at + timedelta(minutes=6), "station": "군자", "stops_away": None,
                    "train_no": "5000", "status": "live", "delay_min": None, "gone": False}
     gyeongui = {**line5_train, "at": line5_at + timedelta(minutes=17), "train_no": "5142"}
-    monkeypatch.setattr(subway, "line_arrivals", lambda line, board, alight, now, live, express_only: [line5_train if line == "5호선" else gyeongui])
+    monkeypatch.setattr(subway, "line_arrivals", lambda line, board, alight, now, live, express_only, via: [line5_train if line == "5호선" else gyeongui])
     client = TestClient(main.app)
 
     def leave_at(query):

@@ -141,13 +141,16 @@ def make_line(line: str, days: dict[str, list[dict]]) -> dict:
     급행이 있는 노선은 make_rail_line처럼 역마다 서 있는 시간(초)을 하나 더 붙인다. 급행이 지나치는 역은 None
     """
     info = config.LINES[line]
-    routes, made = [], {}
+    join = info.get("join")   # 한 열차가 두 번 지나는 역
+    routes, made, links = [], {}, {}
     for tag, rows in days.items():
         trains = {}
         for r in rows:
             # 첫 역에는 도착 시각이, 마지막 역에는 출발 시각이 없다 → 첫 역만 출발, 나머지는 도착 시각을 쓴다
-            is_first = r["STATION_NM"] == r["SUBWAYSNAME"]
-            is_end = is_first or r["STATION_NM"] == r["SUBWAYENAME"]
+            # 첫 역을 두 번 지나는 열차는(6205: 응암 → 역촌 → … → 응암 → 새절) 도착 시각이 있으면 두 번째다
+            twice = r["STATION_NM"] == join
+            is_first = r["STATION_NM"] == r["SUBWAYSNAME"] and not (twice and r["ARRIVETIME"] != "00:00:00")
+            is_end = is_first or (r["STATION_NM"] == r["SUBWAYENAME"] and not (twice and r["LEFTTIME"] != "00:00:00"))
             # 1호선 급행이 지나치는 역은 도착과 출발 중 한 칸에만 시각이 있다. 예) K1002, 구일, 출발 05:42:00
             # "00:00:00"은 빈칸이라는 뜻이다. 진짜 자정은 "24:00:00"으로 온다
             is_pass = (info["express"] and r["EXPRESS_YN"] == "D" and not is_end
@@ -159,11 +162,20 @@ def make_line(line: str, days: dict[str, list[dict]]) -> dict:
             sec = to_sec(r["LEFTTIME"] if is_first or r["ARRIVETIME"] == "00:00:00" else r["ARRIVETIME"])
             stay = 0 if is_end else None if is_pass else to_sec(r["LEFTTIME"]) - sec
             t["stops"].append((sec, r["STATION_NM"], stay))
+            if join:
+                t.setdefault("ways", []).append((sec, r["INOUT_TAG"]))
         for no, t in trains.items():
             t["stops"].sort(key=lambda x: x[:2])
+            if join:   # 6호선은 한 열차의 방향 숫자가 응암을 돌면서 바뀐다. 실시간은 처음부터 마지막 역의 것을 쓴다
+                ways = sorted(t["ways"])
+                t["leave_inout"], t["inout"] = ways[0][1], ways[-1][1]
             t["route"] = [name for _, name, _ in t["stops"]]
+            if t["route"].count(join) == 2:   # 두 번째는 "응암(2)"로 적는다
+                second = len(t["route"]) - 1 - t["route"][::-1].index(join)
+                t["stops"][second] = (t["stops"][second][0], f"{join}(2)", t["stops"][second][2])
+                t["route"][second] = f"{join}(2)"
             # 첫 역·마지막 역이 시간표에 적힌 출발역·종착역과 다르거나 같은 역이 두 번 나오면, 잘못 묶인 것이다
-            if (t["route"][0], t["route"][-1]) != t["ends"] or len(set(t["route"])) != len(t["route"]):
+            if (t["route"][0], t["route"][-1].removesuffix("(2)")) != t["ends"] or len(set(t["route"])) != len(t["route"]):
                 raise RuntimeError(f"{no} 열차의 역 순서가 이상합니다")
 
         # 회송(손님 없이 옮기는 열차)으로 보이는 것을 뺀다. 예) 5902: "상일동 → 강동" 두 역만 적혀 있음
@@ -176,6 +188,9 @@ def make_line(line: str, days: dict[str, list[dict]]) -> dict:
         if info["express"]:
             add_passes(trains)
 
+        if join:
+            links[tag] = find_links(line, trains)
+
         made[tag] = []
         for no, t in sorted(trains.items(), key=lambda x: [stop[:2] for stop in x[1]["stops"]]):
             route = [name for _, name, _ in t["stops"]]
@@ -183,7 +198,34 @@ def make_line(line: str, days: dict[str, list[dict]]) -> dict:
                 routes.append(route)
             made[tag].append([live_no(line, no), info["updn"][t["inout"]], routes.index(route), [sec for sec, _, _ in t["stops"]],
                               *([[stay for _, _, stay in t["stops"]]] if info["express"] else [])])
-    return {"routes": routes, "days": made}
+    return {"routes": routes, "days": made, **({"links": links} if join else {})}
+
+
+def find_links(line: str, trains: dict[str, dict]) -> dict[str, str]:
+    """도는 역(join)에서 끝난 뒤 번호만 바꾸어 계속 달리는 열차. 끝난 번호 → 떠나는 번호. 예) {"6160": "6171"}
+
+    같은 방향의 승강장에서는 먼저 온 열차가 먼저 떠난다. 그래서 한 열차가 도착하고 다음 열차가 도착하기 전에
+    떠나는 번호가 딱 하나 있고, 그것이 join_max_min 안이면 그 열차가 번호를 바꾼 것으로 본다.
+    하나라도 아니면 잇지 않는다: 떠나는 번호가 없으면 정말 끝나는 열차이고, 둘 이상이면 어느 것인지 모른다.
+    """
+    info = config.LINES[line]
+    at_join = []   # (시각, 도착은 0·출발은 1, 번호, 방향)
+    for no, t in trains.items():
+        if t["route"][-1].removesuffix("(2)") == info["join"]:
+            at_join.append((t["stops"][-1][0], 0, live_no(line, no), t["inout"]))   # 마지막 역의 방향 숫자
+        if t["route"][0] == info["join"]:
+            at_join.append((t["stops"][0][0], 1, live_no(line, no), t["leave_inout"]))
+    links = {}
+    for way in {x[3] for x in at_join}:
+        here = sorted(x for x in at_join if x[3] == way)
+        for i, (sec, leaving, no, _) in enumerate(here):
+            if leaving:
+                continue
+            until = next((j for j in range(i + 1, len(here)) if not here[j][1]), len(here))   # 다음 열차가 도착하는 때
+            after = here[i + 1:until]
+            if len(after) == 1 and after[0][0] - sec <= info["join_max_min"] * 60:
+                links[no] = after[0][2]
+    return links
 
 
 def add_passes(trains: dict[str, dict]) -> None:

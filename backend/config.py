@@ -40,6 +40,10 @@ NOT_SEEN_AFTER_MIN = 3
 #   letters       시간표의 열차 번호에 붙은 글자. 실시간 번호에는 없어서 뗀다. 예) 4호선 K4662, 3호선 3257K, 9호선 E9643(급행), 1호선 S118
 #   updn          시간표의 방향 숫자 → 실시간의 방향 숫자. 9호선만 다른 노선과 반대다
 #   express       급행이 있는지. 있으면 역에서 떠나는 시각과 급행이 지나치는 역도 저장한다
+# 도는 노선에만 있는 것
+#   join          한 열차가 두 번 지나는 역. 여기서 끝난 열차가 번호만 바꾸어 계속 달린다. 예) 6호선 응암: 6160 → 6171
+#                 이 노선은 어느 쪽으로 도는지 헷갈리지 않게, 길찾기가 알려 준 "지나는 역"과 똑같이 지나는 열차만 고른다
+#   join_max_min  도착하고 이 시간(분) 안에 떠나는 번호만 이어지는 열차로 본다
 UPDN = {"1": "0", "2": "1"}
 LINES = {
     "1호선": {"short": "1호선", "icon": "🚇", "seoul_name": "01호선", "show_delay": True, "show_not_seen": False,
@@ -50,6 +54,8 @@ LINES = {
             "letters": "K", "updn": UPDN, "express": False},
     "5호선": {"short": "5호선", "icon": "🚇", "seoul_name": "05호선", "show_delay": False, "show_not_seen": False,
             "letters": "", "updn": UPDN, "express": False},
+    "6호선": {"short": "6호선", "icon": "🚇", "seoul_name": "06호선", "show_delay": True, "show_not_seen": False,
+            "letters": "", "updn": UPDN, "express": False, "join": "응암", "join_max_min": 1},
     "7호선": {"short": "7호선", "icon": "🚇", "seoul_name": "07호선", "show_delay": True, "show_not_seen": False,
             "letters": "", "updn": UPDN, "express": False},
     "8호선": {"short": "8호선", "icon": "🚇", "seoul_name": "08호선", "show_delay": True, "show_not_seen": False,
@@ -68,6 +74,7 @@ STATION_ALIASES = {"서울": "서울역"}
 # 7호선 이수역은 실시간에 "총신대입구(이수)"로 나온다. 4호선에서는 그대로 "총신대입구"라서 노선마다 따로 적는다
 # 1호선 "지제"는 역 번호가 P164로 평택지제와 같다. 서정리(P163)와 평택(P165) 사이다
 LIVE_ALIASES = {"1호선": {"지제": "평택지제"},
+                "6호선": {"응암순환": "응암"},   # 실시간의 종착역 "응암순환(상선)"
                 "7호선": {"총신대입구": "이수", "뚝섬유원지": "자양", "춘의역": "춘의"}}
 
 # 실시간 위치가 시간표보다 이만큼(분) 넘게 빠르면 믿지 않는다. 다음에 달릴 번호를 미리 단 열차일 수 있다

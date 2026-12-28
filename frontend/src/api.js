@@ -61,7 +61,8 @@ export async function findDirections(start, end) {
 // 추천 경로 하나의 출발 계획. 계산에 필요한 노선, 역, 걷는 시간만 보낸다 (장소 이름과 좌표는 보내지 않는다)
 // myWalk = 직접 고친 "역까지 걷는 시간"(분). null이면 자동으로 구한 값을 쓴다
 export async function getTripPlans(direction, pace, myWalk) {
-  const leg = ({ lines, board, alight, express_only }) => ({ lines, board, alight, express_only })
+  // via = 두 역 사이에 지나는 역들. 2호선처럼 도는 노선에서 어느 쪽 열차인지 정할 때 쓴다
+  const leg = ({ lines, board, alight, express_only, via }) => ({ lines, board, alight, express_only, via })
   try {
     return await postJson('/api/trip-plans', {
       legs: direction.legs.map(leg),

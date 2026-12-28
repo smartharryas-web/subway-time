@@ -144,65 +144,100 @@ def rename_live(line: str, train: dict) -> dict:
     return {**train, **{key: names.get(station_name(train[key]), train[key]) for key in ("statnNm", "statnTnm")}}
 
 
+def find_rides(line: str, board: str, alight: str, now: datetime, via: list[str] | None = None) -> dict[str, tuple]:
+    """board에서 타 alight에서 내릴 수 있는 오늘의 열차들. 번호 → (열차, 타는 역 이름표, 내리는 역 이름표)
+
+    via = 길찾기가 알려 준, 두 역 사이에 지나는 역들. 도는 노선(config.LINES의 join)에서는 꼭 있어야 하고,
+          똑같은 역들을 똑같은 순서로 지나는 열차만 고른다. 먼 쪽으로 돌아가는 열차가 이때 빠진다.
+    이름표는 보통 역 이름과 같다. 같은 역을 두 번 지나는 열차에서만 "응암(2)"처럼 다르다.
+    """
+    trains = timetable.line_trains(line, now)
+    if not config.LINES[line].get("join"):
+        return {no: (t, board, alight) for no, t in trains.items()
+                if board in t["stops"] and alight in t["stops"] and t["stops"][board] < t["stops"][alight]
+                and not {board, alight} & t.get("passes", set())}
+    if via is None:
+        raise ValueError(f"어느 쪽으로 도는지 알 수 없습니다: {line} {board} → {alight}")
+    want, found = [board, *map(station_name, via), alight], {}
+    for no, t in trains.items():
+        keys = list(t["stops"])
+        names = [timetable.name_of(key) for key in keys]
+        # 이 번호로 달리는 역에서 타는 것만. 번호가 바뀐 뒤에 타는 것은 바뀐 번호의 열차로 찾는다
+        for i in range(len(t["own"]) - ("after" in t)):
+            if names[i] == board and names[i:i + len(want)] == want:
+                found[no] = (t, keys[i], keys[i + len(want) - 1])
+    return found
+
+
 def line_arrivals(line: str, board: str, alight: str, now: datetime, live: list[dict] | None,
-                  express_only: bool = False) -> list[dict]:
+                  express_only: bool = False, via: list[str] | None = None) -> list[dict]:
     """시간표를 저장해 둔 노선(config.LINES)에서, board에서 타 alight에서 내릴 수 있는 열차 목록. 오늘 막차까지.
 
     방향은 시간표에서 저절로 정해진다: board를 먼저, alight를 나중에 지나는 열차만 고른다.
     그래서 alight 전에 끝나는 열차와 다른 갈래로 가는 열차도 함께 빠진다. 두 역 중 하나라도 서지 않는 급행도 뺀다.
     이미 board를 지난 열차도 넣는다. 그래야 지나간 계획이 목록에서 바로 사라지지 않는다.
+    via = 두 역 사이에 지나는 역들 (find_rides 설명 참고)
     express_only = 두 역 사이에서 한 역이라도 건너뛰는 급행만. 오늘 급행이 없으면 빈 목록이다.
     live = 실시간 위치. 받지 못했으면 None → 달리고 있을 열차도 시간표 시각으로 넣는다.
     열차 하나의 모양은 arrivals 설명 참고.
     """
-    rides = {no: t for no, t in timetable.line_trains(line, now).items()
-             if board in t["stops"] and alight in t["stops"] and t["stops"][board] < t["stops"][alight]
-             and not {board, alight} & t.get("passes", set())}
+    rides = find_rides(line, board, alight, now, via)
     if not rides:
         raise ValueError(f"갈아타지 않고 갈 수 없는 구간입니다: {line} {board} → {alight}")
     if express_only:
-        rides = {no: t for no, t in rides.items()
-                 if any(t["stops"][board] < t["stops"][x] < t["stops"][alight] for x in t.get("passes", set()))}
+        rides = {no: (t, a, b) for no, (t, a, b) in rides.items()
+                 if any(t["stops"][a] < t["stops"][x] < t["stops"][b] for x in t.get("passes", set()))}
 
     day = timetable.service_day(now)
     result = []
     seen = set()   # 실시간 위치로 계산한 열차 번호
-    for t in (rename_live(line, t) for t in live or []):
+    trains = timetable.line_trains(line, now)
+    live = None if live is None else [rename_live(line, t) for t in live]
+    numbers = {t["trainNo"] for t in live or []}
+    for t in live or []:
         # 시간표에 없는 열차는 뺀다. 어느 역에 언제 서는지 몰라서 시각을 지어내야 하기 때문이다.
         # 틀린 시각을 보면 열차를 놓치지만, 한 대가 안 보이면 다음 열차를 타면 된다
-        ride = rides.get(t["trainNo"])
-        if ride is None or ride["updn"] != t["updnLine"]:
-            continue
-        late = lateness(t, ride, day, now)
-        if late is None:
-            continue
-        seen.add(t["trainNo"])
-        # 종착역이 시간표와 다르면(도중에 끝나게 바뀐 열차) 내리는 역까지 가는지 확인한다
-        end = ride["stops"].get(station_name(t["statnTnm"]))
-        if end is None or end < ride["stops"][alight]:
-            continue
-        order = list(ride["stops"])
-        here = station_name(t["statnNm"])
-        away = order.index(board) - order.index(here)
-        board_late = late_at(ride, here, late, board)   # 타는 역에 올 때는 얼마나 늦을지
-        result.append({
-            "at": timetable.at(day, ride["stops"][board]) + board_late,
-            "alight_at": timetable.at(day, ride["stops"][alight]) + late_at(ride, here, late, alight),
-            "train_no": t["trainNo"], "status": "live",
-            "delay_min": max(0, round(board_late.total_seconds() / 60)),
-            "station": t["statnNm"], "stops_away": away if away >= 0 else None,   # 이미 지났으면 None
-            "gone": away < 0 or (away == 0 and t["trainSttus"] == "2"),
-        })
+        # 종점에서 번호만 바꾸어 계속 달리는 열차면, 바뀔 번호의 열차에도 이 열차의 지연을 쓴다
+        after = trains.get(t["trainNo"], {}).get("after", (None, {}))
+        for no in (t["trainNo"], after[0]):
+            if no not in rides or (no == after[0] and no in numbers):   # 바뀐 번호가 이미 실시간에 있으면 그 위치를 쓴다
+                continue
+            now_ride = trains[t["trainNo"]]   # 지금 달리는 번호의 열차
+            ride, board_key, alight_key = rides[no]
+            if now_ride["updn"] != t["updnLine"]:
+                continue
+            late = lateness(t, now_ride, day, now)
+            if late is None:
+                continue
+            seen.add(no)
+            order = list(now_ride["stops"])
+            here = live_key(t, now_ride, day)
+            # 종착역이 시간표와 다르면(도중에 끝나게 바뀐 열차) 내리는 역까지 가는지 확인한다
+            if not reaches(now_ride, station_name(t["statnTnm"]), alight_key if no == t["trainNo"] else None):
+                continue
+            come_key = board_key if no == t["trainNo"] else after[1][board_key]
+            away = order.index(come_key) - order.index(here)
+            board_late = late_at(now_ride, here, late, come_key)   # 타는 역에 올 때는 얼마나 늦을지
+            # 이미 지난 역에서 탄 열차면, 지금 있는 곳부터 내리는 역까지의 지연을 쓴다
+            alight_late = late_at(now_ride, here, late, alight_key) if no == t["trainNo"] else late_at(ride, board_key, board_late, alight_key)
+            result.append({
+                "at": timetable.at(day, ride["stops"][board_key]) + board_late,
+                "alight_at": timetable.at(day, ride["stops"][alight_key]) + alight_late,
+                "train_no": no, "status": "live",
+                "delay_min": max(0, round(board_late.total_seconds() / 60)),
+                "station": t["statnNm"], "stops_away": away if away >= 0 else None,   # 이미 지났으면 None
+                "gone": away < 0 or (away == 0 and t["trainSttus"] == "2"),
+            })
 
     # 아직 출발하지 않은 열차는 시간표대로 넣는다.
     # 이미 출발했어야 하는데 안 보이는 열차는, 없을 수도 있으니 뺀다. (열차가 드문 노선은 타는 역에 올 시각까지 "unknown")
     # 단, 실시간을 받지 못했으면 안 보이는 것이 당연하니, 종착역에 닿을 시각 전인 열차는 모두 넣는다.
     grace = timedelta(minutes=config.NOT_SEEN_AFTER_MIN)
     show_not_seen = config.LINES[line]["show_not_seen"]
-    for no, ride in rides.items():
-        times = list(ride["stops"].values())
+    for no, (ride, board_key, alight_key) in rides.items():
+        times = [ride["stops"][key] for key in ride.get("own", ride["stops"])]
         waiting = timetable.at(day, times[0]) + grace >= now
-        come = timetable.at(day, ride["stops"][board])
+        come = timetable.at(day, ride["stops"][board_key])
         if no in seen:
             continue
         if waiting:
@@ -213,10 +248,32 @@ def line_arrivals(line: str, board: str, alight: str, now: datetime, live: list[
             status = "unknown"
         else:
             continue
-        result.append({"at": come, "alight_at": timetable.at(day, ride["stops"][alight]),
+        result.append({"at": come, "alight_at": timetable.at(day, ride["stops"][alight_key]),
                        "train_no": no, "status": status, "delay_min": None,
                        "station": None, "stops_away": None, "gone": not waiting and come < now})
     return sorted(result, key=lambda x: x["at"])
+
+
+def live_key(train: dict, ride: dict, day: date) -> str | None:
+    """실시간 열차가 있는 역의 이름표. 시간표에 없는 역이면 None.
+
+    같은 역을 두 번 지나는 열차면, 시간표 시각이 실시간 시각과 가까운 쪽으로 본다.
+    예) 6205번이 16:34에 응암에 있음 → 응암 16:22:30이 아니라 응암(2) 16:35:00
+    """
+    station = station_name(train["statnNm"])
+    keys = [key for key in ride.get("own", ride["stops"]) if timetable.name_of(key) == station]
+    return min(keys, key=lambda key: abs(timetable.at(day, ride["stops"][key]) - received_at(train)), default=None)
+
+
+def reaches(ride: dict, end_station: str, alight_key: str | None) -> bool:
+    """실시간의 종착역이 end_station인 열차가 alight_key까지 가는지. alight_key가 None이면 이 번호의 마지막 역까지 가는지"""
+    own = ride.get("own", list(ride["stops"]))
+    ends = [key for key in own if timetable.name_of(key) == end_station]
+    if not ends:
+        return False
+    if ends[-1] == own[-1]:
+        return True   # 시간표대로 끝까지 간다 → 번호만 바꾸어 계속 달리는 구간도 간다
+    return alight_key is not None and ride["stops"][ends[-1]] >= ride["stops"][alight_key]
 
 
 def lateness(train: dict, ride: dict, day: date, now: datetime) -> timedelta | None:
@@ -226,9 +283,9 @@ def lateness(train: dict, ride: dict, day: date, now: datetime) -> timedelta | N
     """
     stops = ride["stops"]
     first = next(iter(stops))
-    station = station_name(train["statnNm"])
+    station = live_key(train, ride, day)
     start = timetable.at(day, stops[first])
-    if station not in stops or now < start:
+    if station is None or now < start:
         return None   # 시간표에 없는 역이거나, 아직 떠날 시각이 아님 (종점에서 다음 번호를 달고 기다리는 열차)
     if station == first and train["trainSttus"] != "2":
         return now - start   # 떠날 시각이 지났는데 아직 첫 역에 있다 → 아무리 빨라도 "지금" 떠난다
@@ -273,8 +330,8 @@ def arrivals(leg: dict, now: datetime, live: list[dict] | None) -> list[dict]:
         gone        타는 역을 이미 떠났는지
     """
     line, board, alight = leg["line"], station_name(leg["board"]), station_name(leg["alight"])
-    if timetable.line_trains(line, now):
-        return line_arrivals(line, board, alight, now, live, leg.get("express_only", False))
+    if line in config.LINES and timetable.line_trains(line, now):
+        return line_arrivals(line, board, alight, now, live, leg.get("express_only", False), leg.get("via"))
     # 시간표가 없는 노선이나 역이면, 틀린 시각을 보여 주지 않고 멈춘다
     raise ValueError(f"도착 시각을 계산할 수 없는 구간입니다: {line} {board} → {alight}")
 

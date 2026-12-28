@@ -48,8 +48,12 @@ def line_trains(line: str, now: datetime) -> dict[str, dict]:
     updn   = 방향. 실시간 위치 API의 updnLine과 같다 ("0" 상행, "1" 하행)
     stops  = 지나는 역 → 도착 시각(운행 날짜 0시부터 몇 초). 달리는 순서대로. 첫 역만 출발 시각이다
     leaves = 역 → 출발 시각. 출발 시각까지 저장한 노선(경의중앙선, 1호선, 9호선)에만 있다
+             같은 역을 두 번 지나는 열차(6호선)면 두 번째는 "응암(2)"처럼 적는다. 이것을 이름표라고 부른다 (name_of)
     passes = 서지 않고 지나가는 역들 (급행). 여기서는 타거나 내릴 수 없다.
              9호선 급행이 지나가는 시각은 어림값이다 (update_timetable.py의 add_passes). 지연을 구할 때만 쓴다
+    도는 노선(config.LINES의 join)에는 두 가지가 더 있다. 번호만 바꾸어 이어 달리는 열차면 stops에 다음 번호의 역들도 들어 있다
+    own    = 이 번호로 달리는 역들의 이름표
+    after  = (이어지는 번호, {그 열차의 이름표: 이 열차에서의 이름표}). 이어지지 않으면 없다
     """
     saved = load().get("lines", {}).get(line)
     if saved is None:
@@ -76,4 +80,35 @@ def unfold(saved: dict, tag: str) -> dict[str, dict]:
         trains[no] = {"updn": updn, "stops": stops,
                       "leaves": {name: stops[name] + stay for name, stay in stays.items() if stay is not None},
                       "passes": {name for name, stay in stays.items() if stay is None}}
+    if "links" in saved:
+        for t in trains.values():
+            t["own"] = list(t["stops"])   # 이 번호로 달리는 역들
+        for no, after in saved["links"][tag].items():
+            join_trains(trains[no], after, trains[after])
     return trains
+
+
+def name_of(key: str) -> str:
+    """두 번 지나는 역의 이름표 → 역 이름. 예) "응암(2)" → "응암" """
+    return key.split("(")[0]
+
+
+def join_trains(train: dict, after_no: str, after: dict) -> None:
+    """번호만 바꾸어 계속 달리는 두 열차를 잇는다. train의 stops 뒤에 after의 역들을 붙인다.
+
+    예) 6160(신내 → 응암 14:07:00) + 6171(응암 14:07:30 → 역촌 …) → 신내, …, 응암, 역촌, …
+    after = 이어지는 열차의 번호와, 그 열차의 역 이름표 → 이 열차에서의 이름표
+    """
+    stops, first = {}, next(iter(after["own"]))
+    for key in train["own"]:
+        stops[key] = train["stops"][key]
+    last = train["own"][-1]
+    names = {first: last}
+    train["leaves"] = {**train["leaves"], last: after["stops"][first]}   # 이어 달리는 역에서 떠나는 시각
+    for key in after["own"][1:]:
+        name, i = name_of(key), 1
+        while (new := name if i == 1 else f"{name}({i})") in stops:
+            i += 1
+        stops[new] = after["stops"][key]
+        names[key] = new
+    train["stops"], train["after"] = stops, (after_no, names)

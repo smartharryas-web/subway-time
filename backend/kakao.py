@@ -122,7 +122,7 @@ def _to_route(raw: dict, start: dict, end: dict) -> dict:
 
     {"total_min": 24, "outer_walk_min": 3, "first_walk_min": 2,
      "legs": [{"kind": "subway", "lines": ["5호선"], "express_only": False,
-               "board": "장한평", "alight": "왕십리", "ride_min": 6}, ...],
+               "board": "장한평", "alight": "왕십리", "via": ["답십리", "마장"], "ride_min": 6}, ...],
      "transfers": [{"walk_min": 5}]}
 
     outer_walk_min = 첫 정류장까지 걷기 + 마지막 정류장에서 걷기. 카카오가 나눠 주지 않아서 합친 값만 안다.
@@ -166,5 +166,6 @@ def _to_leg(s: dict) -> dict:
         "express_only": bool(s["vehicles"]) and all(v["type"] == "급행" for v in s["vehicles"]),
         "board": s["stops"][0]["name"],
         "alight": s["stops"][-1]["name"],
+        "via": [x["name"] for x in s["stops"][1:-1]],   # 그 사이에 지나는 역들. 도는 노선에서 방향을 정할 때 쓴다
         "ride_min": _minutes(s["time"]),
     }

@@ -206,3 +206,10 @@ def test_new_lines_call_only_what_they_need(monkeypatch):
     assert r["error"] is False and r["upcoming"]
     assert [x["line"] for x in r["upcoming"][0]["legs"]] == ["3호선", "7호선"]
     assert calls == ["3호선", "7호선"]   # 실시간은 경로에 있는 노선만 부른다
+
+
+def test_loop_line_needs_the_way():
+    # 도는 노선은 지나는 역을 모르면 어느 쪽 열차인지 알 수 없으니 계산하지 않는다
+    one = {**leg("6호선", "새절", "불광"), "via": None}
+    assert "어느 쪽" in reason(found(one, walks=()))
+    assert trip.check(found({**one, "via": ["응암", "역촌"]}, walks=()), at(MONDAY))["ok"]

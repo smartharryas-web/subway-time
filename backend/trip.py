@@ -8,9 +8,8 @@
 from datetime import datetime
 
 import config
-import timetable
 from routes import subway as subway_option
-from subway import station_name
+from subway import find_rides, station_name
 
 
 class Cannot(Exception):
@@ -27,10 +26,11 @@ def topic(word: str) -> str:
     return word + ("은" if 0 <= last < 11172 and last % 28 else "는")
 
 
-def connected(line: str, board: str, alight: str, now: datetime) -> bool:
+def connected(line: str, board: str, alight: str, now: datetime, via: list[str] | None) -> bool:
     """오늘 시간표에, 갈아타지 않고 board에서 타 alight에서 내릴 수 있는 열차가 있는지"""
-    return any(board in t["stops"] and alight in t["stops"] and t["stops"][board] < t["stops"][alight]
-               and not {board, alight} & t["passes"] for t in timetable.line_trains(line, now).values())
+    if via is None and config.LINES[line].get("join"):
+        raise Cannot("어느 쪽으로 도는 열차인지 알 수 없어요")
+    return bool(find_rides(line, board, alight, now, via))
 
 
 def make_leg(leg: dict, now: datetime) -> dict:
@@ -45,15 +45,16 @@ def make_leg(leg: dict, now: datetime) -> dict:
         if line not in config.LINES:
             raise Cannot(f"{topic(line)} 아직 지원하지 않아요")
     board, alight = station_name(leg["board"]), station_name(leg["alight"])
-    if not leg["lines"] or not all(connected(line, board, alight, now) for line in leg["lines"]):
+    if not leg["lines"] or not all(connected(line, board, alight, now, leg.get("via")) for line in leg["lines"]):
         raise Cannot("시간표에서 역을 찾지 못했어요")
-    return {"options": [{**subway_option(line, board, alight), "express_only": leg["express_only"]} for line in leg["lines"]]}
+    return {"options": [{**subway_option(line, board, alight), "express_only": leg["express_only"], "via": leg.get("via")}
+                        for line in leg["lines"]]}
 
 
 def make_route(found: dict, now: datetime, my_walk_min: int | None = None) -> dict:
     """찾은 경로 → routes.py와 같은 모양. 계산할 수 없으면 Cannot.
 
-    found: {"legs": [{"kind", "lines", "express_only", "board", "alight"}], "transfers": [{"walk_min"}], "first_walk_min"}
+    found: {"legs": [{"kind", "lines", "express_only", "board", "alight", "via"}], "transfers": [{"walk_min"}], "first_walk_min"}
     my_walk_min: 사용자가 직접 고친 첫 역까지의 시간. 내 걸음으로 잰 값이라 걸음 속도를 또 적용하지 않는다
     """
     legs, transfers = found["legs"], found["transfers"]

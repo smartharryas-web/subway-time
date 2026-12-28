@@ -114,6 +114,7 @@ class FoundLeg(BaseModel):
     board: Name
     alight: Name
     express_only: bool = False
+    via: list[Name] | None = Field(default=None, max_length=100)   # 그 사이에 지나는 역들
 
 
 class FoundTransfer(BaseModel):
@@ -178,7 +179,8 @@ def for_screen(found: dict) -> dict:
     """켜져 있으면 계산할 수 있는지(plan)를 붙인다. 꺼져 있으면 예전과 똑같은 모양으로 보낸다."""
     if connect_on():
         return {**found, "plan": trip.check(found, datetime.now(subway.KST))}
-    return {key: value for key, value in found.items() if key != "first_walk_min"}
+    legs = [{key: value for key, value in leg.items() if key != "via"} for leg in found["legs"]]
+    return {**{key: value for key, value in found.items() if key != "first_walk_min"}, "legs": legs}
 
 
 @app.post("/api/trip-plans")

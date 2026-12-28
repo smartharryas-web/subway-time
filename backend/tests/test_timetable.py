@@ -509,3 +509,73 @@ def test_download_continues_where_it_stopped(monkeypatch, tmp_path):
     wrong_name["2"] = "다른역"
     with pytest.raises(RuntimeError, match="나역이어야"):
         update_timetable.fetch_line("5호선")
+
+
+# ── 저장된 진짜 6호선 시간표로 확인 (응암에서 한 바퀴 돌고, 번호가 바뀐다)
+LOOP6 = ["응암", "역촌", "불광", "독바위", "연신내", "구산", "응암", "새절", "증산", "디지털미디어시티", "월드컵경기장",
+         "마포구청", "망원", "합정", "상수", "광흥창", "대흥", "공덕"]
+
+
+def line6(board, alight, now, live=(), via=None):
+    if via is None:
+        start = LOOP6.index(board)
+        via = LOOP6[start + 1:LOOP6.index(alight, start + 1)]
+    return subway.line_arrivals("6호선", board, alight, now, live if live is None else list(live), via=via)
+
+
+def test_line6_uses_second_eungam():
+    # 6205번: 응암 16:22:30 → 역촌 → … → 응암 16:35:00 → 새절 16:36:50. 새절로 갈 때는 두 번째 응암에서 탄다
+    now = datetime(2026, 12, 28, 16, 0, tzinfo=subway.KST)
+    [x] = [x for x in line6("응암", "새절", now, via=[]) if x["train_no"] == "6205"]
+    assert (f"{x['at']:%H:%M:%S}", f"{x['alight_at']:%H:%M:%S}") == ("16:35:00", "16:36:50")
+    [x] = [x for x in line6("응암", "역촌", now) if x["train_no"] == "6205"]
+    assert (f"{x['at']:%H:%M:%S}", f"{x['alight_at']:%H:%M:%S}") == ("16:22:30", "16:24:10")
+
+
+@pytest.mark.parametrize("board, alight, low, high", [("역촌", "응암", 9, 12), ("연신내", "공덕", 24, 26), ("응암", "새절", 1, 3)])
+def test_line6_ride_time(board, alight, low, high):
+    found = line6(board, alight, datetime(2026, 12, 28, 6, 30, tzinfo=subway.KST), via=[] if alight == "새절" else None)
+    assert len(found) > 100
+    assert all(low <= (x["alight_at"] - x["at"]).total_seconds() / 60 <= high for x in found)
+
+
+def test_line6_loop_is_one_way():
+    # 역촌에서 응암으로 바로 가는 열차는 없다 (한 방향으로만 돈다)
+    with pytest.raises(ValueError):
+        line6("역촌", "응암", datetime(2026, 12, 28, 12, tzinfo=subway.KST), via=[])
+
+
+def test_line6_number_changes_at_eungam():
+    # 6240번이 응암에서 6251번이 되어 계속 달린다 (12-28에 본 열차). 1분 늦으면 불광에도 그만큼 늦는다
+    now = datetime(2026, 12, 28, 18, 50, tzinfo=subway.KST)
+    trains = timetable.line_trains("6호선", now)
+    due = timetable.at(now.date(), trains["6240"]["stops"]["새절"])
+    came = due + timedelta(minutes=1)
+    live = {"trainNo": "6240", "statnNm": "새절(신사)", "statnTnm": "응암순환(상선)", "trainSttus": "1",
+            "updnLine": "0", "recptnDt": came.strftime("%Y-%m-%d %H:%M:%S")}
+    via = ["응암", "역촌"]
+    [x] = [x for x in line6("새절", "불광", came, [live], via) if x["status"] == "live"]
+    bulgwang = timetable.at(now.date(), trains["6251"]["stops"]["불광"])
+    assert (x["train_no"], x["delay_min"], x["alight_at"]) == ("6240", 1, bulgwang + timedelta(minutes=1))
+    # 응암에서 역촌으로 가려고 기다리는 사람에게도, 아직 6240번인 이 열차의 지연이 보인다
+    [x] = [x for x in line6("응암", "역촌", came, [live]) if x["status"] == "live"]
+    assert (x["train_no"], x["delay_min"], x["stops_away"]) == ("6251", 1, 1)
+    # 번호가 이미 바뀌었으면 바뀐 번호의 위치를 쓰고, 같은 열차를 두 번 적지 않는다
+    new = {**live, "trainNo": "6251", "statnNm": "역촌", "statnTnm": "신내", "updnLine": "1",
+           "recptnDt": "2026-12-28 18:54:00"}
+    later = datetime(2026, 12, 28, 18, 54, tzinfo=subway.KST)
+    old = {**live, "statnNm": "응암(하선-종착)", "recptnDt": "2026-12-28 18:51:24"}
+    found = [x["train_no"] for x in line6("응암", "역촌", later, [old, new])]
+    assert found.count("6251") == 1
+
+
+def test_line6_real_end_is_not_joined():
+    # 막차 6341번은 한 바퀴 돌고 응암에서 정말 끝난다. 새절까지 간다고 하면 안 된다
+    now = datetime(2026, 12, 28, 23, 30, tzinfo=subway.KST)
+    assert "after" not in timetable.line_trains("6호선", now)["6341"]
+    assert "6341" in {x["train_no"] for x in line6("연신내", "응암", now)}
+    assert "6341" not in {x["train_no"] for x in line6("연신내", "새절", now)}
+    # 6030번은 다음 번호가 2분 뒤에 떠나서 이어지는지 확실하지 않다 → 불광까지 간다고 하지 않는다
+    early = datetime(2026, 12, 28, 6, 30, tzinfo=subway.KST)
+    assert "6030" in {x["train_no"] for x in line6("새절", "응암", early, via=[])}
+    assert "6030" not in {x["train_no"] for x in line6("새절", "불광", early, via=["응암", "역촌"])}
