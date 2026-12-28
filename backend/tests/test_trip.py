@@ -66,7 +66,7 @@ def test_can_plan():
 
 
 @pytest.mark.parametrize("trip_found, word", [
-    (found(leg("2호선", "강남", "사당"), leg("4호선", "사당", "이촌")), "2호선은 아직"),
+    (found(leg("신분당선", "양재", "강남"), leg("4호선", "사당", "이촌")), "신분당선은 아직"),
     (found(leg("공항철도", "공덕", "서울역"), walks=()), "공항철도는 아직"),
     (found(leg("502", "가", "나", kind="bus"), walks=()), "버스가"),
     (found(TO_GONGDEOK, TO_ICHON, leg("4호선", "이촌", "사당"), walks=(4, 2)), "2번"),
@@ -139,8 +139,8 @@ def test_express_only(monkeypatch):
 
 
 def test_cannot_gives_reason_not_time():
-    body = ask(found(leg("2호선", "강남", "사당"), walks=())).json()
-    assert "2호선" in body["reason"] and body["upcoming"] == [] and body["error"] is False
+    body = ask(found(leg("신분당선", "양재", "강남"), walks=())).json()
+    assert "신분당선" in body["reason"] and body["upcoming"] == [] and body["error"] is False
 
 
 @pytest.mark.parametrize("change", [{"pace": 99}, {"my_walk_min": 61}, {"first_walk_min": -1}, {"legs": []},

@@ -139,9 +139,14 @@ def station_name(raw: str) -> str:
 
 
 def rename_live(line: str, train: dict) -> dict:
-    """한 노선에서만 다르게 부르는 역 이름을 시간표와 같게 바꾼다. 예) 7호선 "총신대입구(이수)" → "이수" """
+    """한 노선에서만 다르게 적는 역 이름과 번호를 시간표와 같게 바꾼다.
+
+    예) 7호선 "총신대입구(이수)" → "이수", 2호선 3358번 → 2358번
+    """
     names = config.LIVE_ALIASES.get(line, {})
-    return {**train, **{key: names.get(station_name(train[key]), train[key]) for key in ("statnNm", "statnTnm")}}
+    no = train["trainNo"]
+    no = config.LINES[line].get("live_first", {}).get(no[:1], no[:1]) + no[1:]
+    return {**train, "trainNo": no, **{key: names.get(station_name(train[key]), train[key]) for key in ("statnNm", "statnTnm")}}
 
 
 def find_rides(line: str, board: str, alight: str, now: datetime, via: list[str] | None = None) -> dict[str, tuple]:
@@ -160,8 +165,7 @@ def find_rides(line: str, board: str, alight: str, now: datetime, via: list[str]
         raise ValueError(f"어느 쪽으로 도는지 알 수 없습니다: {line} {board} → {alight}")
     want, found = [board, *map(station_name, via), alight], {}
     for no, t in trains.items():
-        keys = list(t["stops"])
-        names = [timetable.name_of(key) for key in keys]
+        keys, names = t["keys"], t["names"]
         # 이 번호로 달리는 역에서 타는 것만. 번호가 바뀐 뒤에 타는 것은 바뀐 번호의 열차로 찾는다
         for i in range(len(t["own"]) - ("after" in t)):
             if names[i] == board and names[i:i + len(want)] == want:
@@ -200,7 +204,7 @@ def line_arrivals(line: str, board: str, alight: str, now: datetime, live: list[
         # 종점에서 번호만 바꾸어 계속 달리는 열차면, 바뀔 번호의 열차에도 이 열차의 지연을 쓴다
         after = trains.get(t["trainNo"], {}).get("after", (None, {}))
         for no in (t["trainNo"], after[0]):
-            if no not in rides or (no == after[0] and no in numbers):   # 바뀐 번호가 이미 실시간에 있으면 그 위치를 쓴다
+            if no not in rides or no in seen or (no == after[0] and no in numbers):   # 바뀐 번호가 이미 실시간에 있으면 그 위치를 쓴다
                 continue
             now_ride = trains[t["trainNo"]]   # 지금 달리는 번호의 열차
             ride, board_key, alight_key = rides[no]
@@ -214,6 +218,11 @@ def line_arrivals(line: str, board: str, alight: str, now: datetime, live: list[
             here = live_key(t, now_ride, day)
             # 종착역이 시간표와 다르면(도중에 끝나게 바뀐 열차) 내리는 역까지 가는지 확인한다
             if not reaches(now_ride, station_name(t["statnTnm"]), alight_key if no == t["trainNo"] else None):
+                continue
+            # 이어질 번호가 벌써 다른 열차에 붙어 달리고 있으면, 이 열차가 어느 번호로 이어질지 모른다 → 번호가 바뀐 뒤까지 타는 계산에서 뺀다
+            # 예) 12-28 저녁 2호선: 2411번이 빠진 날이라, 2363번이 2411 대신 2413이 되어 떠났다 → 2365번은 2413이 될 수 없다
+            if (no == t["trainNo"] and after[0] in numbers and here != now_ride["own"][-1]
+                    and alight_key not in now_ride["own"]):
                 continue
             come_key = board_key if no == t["trainNo"] else after[1][board_key]
             away = order.index(come_key) - order.index(here)
@@ -301,6 +310,7 @@ def late_at(ride: dict, here: str, late: timedelta, target: str) -> timedelta:
     출발 시각을 아는 노선은 역을 하나씩 지나며 두 가지를 따진다.
       1) 오래 서는 역에서는 보통 시간(30초)만 서고 떠나 지연을 줄일 수 있다
          예) 5분 서는 역에 6분 늦게 옴 → 30초만 서고 떠남 → 1분 30초 늦음
+         번호를 바꾸는 역(2호선 성수)은 30초 대신 실제로 잰 시간(join_stop_sec)만큼 선다고 본다
       2) 시간표보다 일찍 떠나지는 않는다. 예) 2분 일찍 옴 → 시간표 시각까지 기다림 → 0분
     """
     order = list(ride["stops"])
@@ -308,7 +318,10 @@ def late_at(ride: dict, here: str, late: timedelta, target: str) -> timedelta:
         leave = ride.get("leaves", {}).get(name)
         if leave is not None:
             stay = leave - ride["stops"][name]
-            can_save = max(0, stay - config.NORMAL_STOP_SEC)
+            if "after" in ride and name == ride["own"][-1]:
+                can_save = stay - ride["join_stop_sec"]   # 번호를 바꾸는 역. 모자라면 음수 → 그만큼 더 늦는다
+            else:
+                can_save = max(0, stay - config.NORMAL_STOP_SEC)
             late = max(timedelta(0), late - timedelta(seconds=can_save))
     return late
 

@@ -209,6 +209,7 @@ def find_links(line: str, trains: dict[str, dict]) -> dict[str, str]:
     하나라도 아니면 잇지 않는다: 떠나는 번호가 없으면 정말 끝나는 열차이고, 둘 이상이면 어느 것인지 모른다.
     """
     info = config.LINES[line]
+    trains = {no: t for no, t in trains.items() if live_no(line, no).startswith(info["join_no"])}
     at_join = []   # (시각, 도착은 0·출발은 1, 번호, 방향)
     for no, t in trains.items():
         if t["route"][-1].removesuffix("(2)") == info["join"]:

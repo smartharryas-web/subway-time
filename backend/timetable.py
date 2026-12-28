@@ -54,6 +54,8 @@ def line_trains(line: str, now: datetime) -> dict[str, dict]:
     도는 노선(config.LINES의 join)에는 두 가지가 더 있다. 번호만 바꾸어 이어 달리는 열차면 stops에 다음 번호의 역들도 들어 있다
     own    = 이 번호로 달리는 역들의 이름표
     after  = (이어지는 번호, {그 열차의 이름표: 이 열차에서의 이름표}). 이어지지 않으면 없다
+    join_stop_sec = 번호를 바꾸는 역에서 서 있는 시간(초). after가 있는 열차에만 있다
+    keys, names = stops의 이름표들과, 그 이름표들의 역 이름
     """
     saved = load().get("lines", {}).get(line)
     if saved is None:
@@ -66,11 +68,11 @@ def line_trains(line: str, now: datetime) -> dict[str, dict]:
     # 그래서 받은 쪽에서 내용을 고치면 안 된다
     ready = load().setdefault("unfolded", {})
     if (line, tag) not in ready:
-        ready[line, tag] = unfold(saved, tag)
+        ready[line, tag] = unfold(line, saved, tag)
     return ready[line, tag]
 
 
-def unfold(saved: dict, tag: str) -> dict[str, dict]:
+def unfold(line: str, saved: dict, tag: str) -> dict[str, dict]:
     """저장된 모양(역 순서 번호 + 시각들)을 line_trains가 돌려주는 모양으로 펼친다"""
     trains = {}
     for no, updn, route, times, *stays in saved["days"][tag]:
@@ -85,6 +87,10 @@ def unfold(saved: dict, tag: str) -> dict[str, dict]:
             t["own"] = list(t["stops"])   # 이 번호로 달리는 역들
         for no, after in saved["links"][tag].items():
             join_trains(trains[no], after, trains[after])
+            trains[no]["join_stop_sec"] = config.LINES[line]["join_stop_sec"]
+        for t in trains.values():
+            t["keys"] = list(t["stops"])
+            t["names"] = [name_of(key) for key in t["keys"]]
     return trains
 
 

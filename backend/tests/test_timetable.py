@@ -131,7 +131,7 @@ def test_saved_file_and_day_types():
     for day, tag in ((weekday, "1"), (saturday, "2"), (christmas, "3")):
         assert timetable.line_trains("5호선", day).keys() == {t[0] for t in data["lines"]["5호선"]["days"][tag]}
     assert len(timetable.line_trains("5호선", weekday)) > 400
-    assert timetable.line_trains("2호선", weekday) == {}   # 아직 받지 않은 노선
+    assert timetable.line_trains("신분당선", weekday) == {}   # 아직 받지 않은 노선
     # 경의중앙선은 토요일에도 휴일 시간표를 쓴다
     holiday = {t[0] for t in data["lines"]["경의중앙선"]["days"]["3"]}
     assert timetable.line_trains("경의중앙선", saturday).keys() == timetable.line_trains("경의중앙선", christmas).keys() == holiday
@@ -579,3 +579,78 @@ def test_line6_real_end_is_not_joined():
     early = datetime(2026, 12, 28, 6, 30, tzinfo=subway.KST)
     assert "6030" in {x["train_no"] for x in line6("새절", "응암", early, via=[])}
     assert "6030" not in {x["train_no"] for x in line6("새절", "불광", early, via=["응암", "역촌"])}
+
+
+# ── 저장된 진짜 2호선 시간표로 확인 (성수에서 번호가 바뀌는 순환선과 두 지선)
+def line2(board, alight, via, now, live=()):
+    return subway.line_arrivals("2호선", board, alight, now, live if live is None else list(live), via=via)
+
+
+def live2(no, station, came, updn, status="1", end="성수종착"):
+    return {"trainNo": no, "statnNm": station, "statnTnm": end, "trainSttus": status, "updnLine": updn,
+            "recptnDt": came.strftime("%Y-%m-%d %H:%M:%S")}
+
+
+@pytest.mark.parametrize("board, via, alight, high", [
+    ("건대입구", ["성수"], "뚝섬", 6), ("뚝섬", ["성수"], "건대입구", 6), ("강남", [], "역삼", 3), ("역삼", [], "강남", 3),
+    ("왕십리", ["한양대", "뚝섬", "성수"], "건대입구", 11), ("건대입구", ["성수", "뚝섬", "한양대"], "왕십리", 11),
+    ("신설동", ["용두", "신답", "용답"], "성수", 10), ("까치산", ["신정네거리", "양천구청", "도림천"], "신도림", 12)])
+def test_line2_goes_the_near_way(board, via, alight, high):
+    # 먼 쪽으로 도는 열차가 섞이면 한 시간 넘게 걸리는 것이 나온다
+    for day in (26, 27, 28):   # 토요일, 일요일, 월요일
+        found = line2(board, alight, via, datetime(2026, 12, day, 5, 0, tzinfo=subway.KST))
+        assert len(found) > 90
+        assert all(1 <= (x["alight_at"] - x["at"]).total_seconds() / 60 <= high for x in found)
+
+
+def test_line2_long_way_only_if_asked():
+    # 지나는 역을 먼 쪽으로 적어 보내면 먼 쪽 열차가 나온다. 방향은 지나는 역만으로 정한다
+    with pytest.raises(ValueError):
+        line2("강남", "역삼", None, datetime(2026, 12, 28, 12, tzinfo=subway.KST))
+    with pytest.raises(ValueError):
+        line2("강남", "역삼", ["교대"], datetime(2026, 12, 28, 12, tzinfo=subway.KST))
+
+
+def test_line2_number_changes_at_seongsu():
+    # 12-28에 본 열차: 실시간 3338번(시간표 2338번)이 성수에서 2392번이 되어 계속 달렸다
+    now = datetime(2026, 12, 28, 18, 50, tzinfo=subway.KST)
+    trains = timetable.line_trains("2호선", now)
+    assert trains["2338"]["after"][0] == "2392"
+    came = timetable.at(now.date(), trains["2338"]["stops"]["한양대"]) + timedelta(minutes=5)
+    live = live2("3338", "한양대", came, "0")
+    # 2392번은 한 바퀴 돌아 다시 왕십리에 오니 두 대가 나온다. 먼저 오는 것을 본다
+    x = [x for x in line2("왕십리", "건대입구", ["한양대", "뚝섬", "성수"], came, [live]) if x["status"] == "live"][0]
+    late = x["alight_at"] - timetable.at(now.date(), trains["2392"]["stops"]["건대입구"])
+    assert x["train_no"] == "2338" and x["gone"] and late == timedelta(minutes=5, seconds=20)   # 시간표로는 60초, 실제로는 80초쯤 선다
+    [x] = [x for x in line2("성수", "건대입구", [], came, [live]) if x["status"] == "live" and not x["gone"]]
+    assert (x["train_no"], x["stops_away"], x["gone"]) == ("2392", 2, False)
+
+
+def test_line2_next_number_already_taken():
+    # 12-28 저녁: 2411번이 빠져서 2363번이 2413번이 되어 떠났다. 2365번은 2413번이 될 수 없으니 성수 너머까지는 계산하지 않는다
+    now = datetime(2026, 12, 28, 18, 58, tzinfo=subway.KST)
+    seen = [live2("2365", "구의", now, "1"), live2("2413", "뚝섬", now, "1")]
+    beyond = {x["train_no"] for x in line2("건대입구", "뚝섬", ["성수"], now, seen)}
+    assert "2365" not in beyond
+    assert "2365" in {x["train_no"] for x in line2("건대입구", "성수", [], now, seen)}   # 성수까지는 계산한다
+
+
+def test_line2_real_end_at_seongsu():
+    # 9:32에 성수에 닿는 2102번 다음에는 떠나는 열차가 없다 → 성수에서 내려야 하는 열차다
+    now = datetime(2026, 12, 28, 7, 30, tzinfo=subway.KST)
+    trains = timetable.line_trains("2호선", now)
+    assert "after" not in trains["2102"]
+    assert "2102" in {x["train_no"] for x in line2("왕십리", "성수", ["한양대", "뚝섬"], now)}
+    assert "2102" not in {x["train_no"] for x in line2("왕십리", "건대입구", ["한양대", "뚝섬", "성수"], now)}
+    # 지선 열차(1…, 5…)는 본선으로 이어지지 않는다
+    assert all(no[0] == t["after"][0][0] == "2" for no, t in trains.items() if "after" in t)
+
+
+def test_line2_branch_live():
+    now = datetime(2026, 12, 28, 18, 50, tzinfo=subway.KST)
+    trains = timetable.line_trains("2호선", now)
+    no = next(no for no, t in trains.items() if no[0] == "1" and t["own"][0] == "신설동" and t["stops"]["신설동"] > 18.8 * 3600)
+    came = timetable.at(now.date(), trains[no]["stops"]["용두"]) + timedelta(minutes=1)
+    live = live2(no, "용두", came, trains[no]["updn"], end="성수지선")
+    [x] = [x for x in line2("신설동", "성수", ["용두", "신답", "용답"], came, [live]) if x["status"] == "live"]
+    assert (x["train_no"], x["delay_min"]) == (no, 1)

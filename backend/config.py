@@ -43,7 +43,9 @@ NOT_SEEN_AFTER_MIN = 3
 # 도는 노선에만 있는 것
 #   join          한 열차가 두 번 지나는 역. 여기서 끝난 열차가 번호만 바꾸어 계속 달린다. 예) 6호선 응암: 6160 → 6171
 #                 이 노선은 어느 쪽으로 도는지 헷갈리지 않게, 길찾기가 알려 준 "지나는 역"과 똑같이 지나는 열차만 고른다
+#   join_no       번호를 바꾸는 열차의 첫 숫자. 예) 2호선에서 1(성수 지선), 5(신도림 지선)로 시작하는 열차는 빼야 한다
 #   join_max_min  도착하고 이 시간(분) 안에 떠나는 번호만 이어지는 열차로 본다
+#   join_stop_sec 번호를 바꾸는 역에서 실제로 서 있는 시간(초). 늦은 열차도 이만큼은 섰다가 떠난다 (12-28 실시간으로 잼)
 UPDN = {"1": "0", "2": "1"}
 LINES = {
     "1호선": {"short": "1호선", "icon": "🚇", "seoul_name": "01호선", "show_delay": True, "show_not_seen": False,
@@ -55,7 +57,11 @@ LINES = {
     "5호선": {"short": "5호선", "icon": "🚇", "seoul_name": "05호선", "show_delay": False, "show_not_seen": False,
             "letters": "", "updn": UPDN, "express": False},
     "6호선": {"short": "6호선", "icon": "🚇", "seoul_name": "06호선", "show_delay": True, "show_not_seen": False,
-            "letters": "", "updn": UPDN, "express": False, "join": "응암", "join_max_min": 1},
+            "letters": "", "updn": UPDN, "express": False, "join": "응암", "join_no": "6", "join_max_min": 1, "join_stop_sec": 30},
+    # 실시간은 본선 번호의 첫 숫자가 제각각이다. 예) 3358 → 시간표의 2358 (12-28에 2, 3, 4, 6, 7, 8을 보았다)
+    "2호선": {"short": "2호선", "icon": "🚇", "seoul_name": "02호선", "show_delay": True, "show_not_seen": False,
+            "letters": "", "updn": UPDN, "express": False, "join": "성수", "join_no": "2", "join_max_min": 2, "join_stop_sec": 80,
+            "live_first": {"3": "2", "4": "2", "6": "2", "7": "2", "8": "2"}},
     "7호선": {"short": "7호선", "icon": "🚇", "seoul_name": "07호선", "show_delay": True, "show_not_seen": False,
             "letters": "", "updn": UPDN, "express": False},
     "8호선": {"short": "8호선", "icon": "🚇", "seoul_name": "08호선", "show_delay": True, "show_not_seen": False,
@@ -74,6 +80,7 @@ STATION_ALIASES = {"서울": "서울역"}
 # 7호선 이수역은 실시간에 "총신대입구(이수)"로 나온다. 4호선에서는 그대로 "총신대입구"라서 노선마다 따로 적는다
 # 1호선 "지제"는 역 번호가 P164로 평택지제와 같다. 서정리(P163)와 평택(P165) 사이다
 LIVE_ALIASES = {"1호선": {"지제": "평택지제"},
+                "2호선": {"성수종착": "성수", "성수지선": "성수", "신도림지선": "신도림"},
                 "6호선": {"응암순환": "응암"},   # 실시간의 종착역 "응암순환(상선)"
                 "7호선": {"총신대입구": "이수", "뚝섬유원지": "자양", "춘의역": "춘의"}}
 

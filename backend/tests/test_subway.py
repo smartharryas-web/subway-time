@@ -358,7 +358,7 @@ def test_every_leg_has_trains_in_same_shape(monkeypatch):
 def test_unknown_leg_is_refused(monkeypatch):
     # 시간표가 없는 노선이나 역이면, 또는 갈아타야 하는 구간이면 분명한 오류를 낸다
     monkeypatch.setattr(subway, "fetch_positions", lambda line: [])
-    for line, board, alight in (("2호선", "왕십리", "성수"), ("경의중앙선", "이촌", "왕십리"), ("5호선", "장한평", "없는역"),
+    for line, board, alight in (("신분당선", "강남", "양재"), ("경의중앙선", "이촌", "왕십리"), ("5호선", "장한평", "없는역"),
                                 ("5호선", "장한평", "장한평"), ("5호선", "고덕", "오금")):   # 고덕 → 오금: 강동에서 갈아타야 함
         with pytest.raises(ValueError, match="구간입니다"):
             subway.arrivals({"line": line, "board": board, "alight": alight}, NOW, subway.get_positions("5호선"))
