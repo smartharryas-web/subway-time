@@ -132,7 +132,8 @@ def test_past_plan_stays_until_gyeongui_leaves(monkeypatch):
         monkeypatch.setattr(subway, "fetch_positions",
                             lambda line: [line5_train if line == "5호선" else gyeongui_train])
         now = datetime.strptime(f"2026-12-22 {hhmm}", "%Y-%m-%d %H:%M").replace(tzinfo=subway.KST)
-        return build_plans(now, ROUTES[0], [subway.arrivals(leg, now, subway.get_positions(leg["line"])) for leg in ROUTES[0]["legs"]])
+        options = [leg["options"][0] for leg in ROUTES[0]["legs"]]
+        return build_plans(now, ROUTES[0], [subway.arrivals(o, now, subway.get_positions(o["line"])) for o in options])
 
     # 20:00 5호선은 답십리(장한평을 19:58에 지남), 경의중앙선은 망우(20:11 왕십리 도착 예상)
     r = plans("20:00", train("답십리"), train("망우", end="문산", no="5142"))
@@ -336,7 +337,7 @@ def test_api_sends_rules(monkeypatch):
 def test_api_route(monkeypatch):
     monkeypatch.setattr(subway, "fetch_positions", lambda line: [])
     client = TestClient(main.app)
-    assert client.get("/api/routes").json() == [{"id": "janghanpyeong-ichon", "from": "장한평", "to": "이촌"}]
+    assert client.get("/api/routes").json()[0] == {"id": "janghanpyeong-ichon", "from": "장한평", "to": "이촌"}
 
     # route가 없으면 지금 경로를 쓴다. 없는 id면 404
     without = client.get("/api/plans").json()
@@ -345,14 +346,13 @@ def test_api_route(monkeypatch):
 
 
 def test_every_leg_has_trains_in_same_shape(monkeypatch):
-    # routes.py의 모든 구간은 도착 시각을 계산할 수 있어야 하고, 노선이 달라도 결과 모양이 같아야 한다
+    # 노선이 달라도 결과 모양이 같아야 한다. 버스가 들어간 경로는 test_bus_route.py에서 진짜 시간표로 확인한다
     trains = [train("군자(능동)"), train("망우", end="문산", no="5142")]
     monkeypatch.setattr(subway, "fetch_positions", lambda line: trains)
     keys = {"at", "alight_at", "train_no", "status", "delay_min", "station", "stops_away", "gone"}
-    for route in ROUTES:
-        for leg in route["legs"]:
-            found = subway.arrivals(leg, NOW, subway.get_positions(leg["line"]))
-            assert found and all(x.keys() == keys for x in found), leg
+    for option in main.subway_options(ROUTES[0]):
+        found = subway.arrivals(option, NOW, subway.get_positions(option["line"]))
+        assert found and all(x.keys() == keys for x in found), option
 
 
 def test_unknown_leg_is_refused(monkeypatch):

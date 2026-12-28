@@ -28,8 +28,8 @@ def g(hhmm: str) -> dict:
 ROUTE = {
     "id": "test", "from": "가역", "to": "다역", "walk_min": 4,
     "legs": [
-        {"line": "1번 노선", "line_short": "1번", "icon": "A", "board": "가역", "alight": "나역"},
-        {"line": "2번 노선", "line_short": "2번", "icon": "B", "board": "나역", "alight": "다역"},
+        {"options": [{"line": "1번 노선", "line_short": "1번", "icon": "A", "board": "가역", "alight": "나역"}]},
+        {"options": [{"line": "2번 노선", "line_short": "2번", "icon": "B", "board": "나역", "alight": "다역"}]},
     ],
     "transfers": [{"station": "나역", "walk_min": 5}],
 }

@@ -1,4 +1,5 @@
-# 버스 API를 부르는 곳. try_bus.py와 record_bus.py가 같이 쓴다 (사이트는 아직 쓰지 않는다)
+# 버스 API를 부르는 곳. try_bus.py, record_bus.py, 사이트(bus.py)가 같이 쓴다
+# 사이트는 파일을 쓰지 않는 fetch와 arrivals만 쓴다. 횟수를 세는 call과 노선을 저장하는 route_info는 파일을 쓴다
 # 서울 버스(502, 540)의 위치는 서울 API, 경기 버스(11-2, 11-5)의 위치는 경기 API에만 있다.
 # 도착정보는 경기 API가 정류장 하나에서 네 노선을 한 번에 준다.
 
@@ -61,17 +62,24 @@ def calls_today(add: str | None = None) -> dict[str, int]:
 
 
 def call(service: str, **params) -> list[dict]:
-    """API를 한 번 부르고 결과 목록을 돌려준다. 결과가 없으면 빈 목록, 실패하면 BusError."""
+    """fetch와 같지만, 부른 횟수를 파일에 세고 하루 한도에 닿으면 부르지 않는다. 컴퓨터에서 돌리는 도구용."""
     if not KEY:
         raise BusError("인증키 없음")
     api = service.split("/")[0]
     if calls_today().get(api, 0) >= config.BUS_DAILY_LIMIT:
         raise BusError("하루 한도에 닿아 부르지 않음")
     calls_today(add=api)   # 실패한 호출도 한도에 들어갈 수 있으니 부르기 전에 센다
+    return fetch(service, **params)
+
+
+def fetch(service: str, timeout: int = 15, **params) -> list[dict]:
+    """API를 한 번 부르고 결과 목록을 돌려준다. 결과가 없으면 빈 목록, 실패하면 BusError. 파일은 쓰지 않는다."""
+    if not KEY:
+        raise BusError("인증키 없음")
     url, name = SERVICES[service]
     kind = "resultType" if service.startswith("서울") else "format"
     try:
-        res = requests.get(url, params={"serviceKey": KEY, kind: "json", **params}, timeout=15)
+        res = requests.get(url, params={"serviceKey": KEY, kind: "json", **params}, timeout=timeout)
         body = res.json()
         body = body.get("response", body)   # 경기는 "response" 안에 한 겹 더 들어 있다
         head = body["msgHeader"]
@@ -113,15 +121,16 @@ def read_bus(route: str, row: dict, got_at: datetime) -> dict:
     return {"vehicle": row["plateNo"], "seq": int(row["stationSeq"]), "at": got_at}
 
 
-def arrivals(stop_id: str) -> list[dict]:
+def arrivals(stop_id: str, ask=None) -> list[dict]:
     """정류장 하나에 오는 버스. 우리 노선만 골라 노선마다 다음 2대까지.
 
     예) [{"route": "502", "vehicle": "서울70사8947", "sec": 500, "left": 4, "seq": 48}, ...]
     sec = 몇 초 뒤, left = 몇 정류장 전, seq = 이 정류장이 그 노선의 몇 번째인지
+    ask = API를 부르는 함수. 안 주면 횟수를 세는 call
     """
     names = {r["id"]: name for name, r in config.BUS_ROUTES.items()}
     found = []
-    for x in call("경기 도착", stationId=stop_id):
+    for x in (ask or call)("경기 도착", stationId=stop_id):
         if str(x["routeId"]) not in names:
             continue
         for i in "12":

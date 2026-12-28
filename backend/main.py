@@ -7,6 +7,7 @@ from typing import Annotated
 from fastapi import FastAPI, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
+import bus                                          # 버스 도착정보
 import config
 import kakao as finder                              # 길찾기. 다른 길찾기로 바꿀 때는 이 줄만 고친다
 import subway                                       # ④ 서울시 API에서 가져오기 + 손질
@@ -23,6 +24,23 @@ LEVELS = {"tight_under_min": config.TIGHT_UNDER_MIN, "relaxed_from_min": config.
 def route_list():
     """고를 수 있는 경로 목록 (시작 화면용). 예) [{"id": "...", "from": "장한평", "to": "이촌"}]"""
     return [{"id": r["id"], "from": r["from"], "to": r["to"]} for r in ROUTES]
+
+
+def subway_options(route: dict) -> list[dict]:
+    """경로에서 타는 지하철들"""
+    return [o for leg in route["legs"] for o in leg["options"] if o["kind"] == "subway"]
+
+
+def leg_rides(leg: dict, now: datetime, live: dict) -> tuple[list[dict], datetime | None, bool]:
+    """구간 하나에서 탈 수 있는 것들: (목록, 언제까지 다 아는지, 받았는지). 한 구간에는 지하철만 있거나 버스만 있다.
+
+    지하철은 시간표가 있어서 막차까지 다 안다(None). 달리는 열차는 실시간 위치, 나머지는 시간표로 계산한다.
+    """
+    if leg["options"][0]["kind"] == "bus":
+        return bus.arrivals(leg, now)
+    found = [{**train, "option": i} for i, option in enumerate(leg["options"])
+             for train in subway.arrivals(option, now, live[option["line"]])]
+    return found, None, True
 
 
 @app.get("/api/plans")
@@ -44,21 +62,23 @@ def plans(route: str = ROUTES[0]["id"],
     # 등급 기준과 막대 범위는 오류일 때도 보낸다. 막대로 거르는 일은 화면이 한다
     rules = {"levels": LEVELS, "transfer_range": transfer_range(found, pace)}
     try:
-        # 노선마다 실시간 위치. 받지 못한 노선은 None
-        live = {line: subway.get_positions(line) for line in dict.fromkeys(leg["line"] for leg in found["legs"])}
-        # 구간마다 타는 역에 오는 열차들. 달리는 열차는 실시간 위치, 출발 전 열차와 실시간을 못 받은 노선은 시간표
-        trains = [subway.arrivals(leg, now, live[leg["line"]]) for leg in found["legs"]]
-        result = build_plans(now, found, trains, pace)
+        # 지하철 노선마다 실시간 위치. 받지 못한 노선은 None
+        live = {line: subway.get_positions(line) for line in dict.fromkeys(o["line"] for o in subway_options(found))}
+        # 구간마다 (타는 곳에 오는 것들, 언제까지 다 아는지, 실시간을 받았는지)
+        rides = [leg_rides(leg, now, live) for leg in found["legs"]]
+        trains = [x[0] for x in rides]
+        result = build_plans(now, found, trains, pace, tuple(x[1] for x in rides))
     except Exception as e:
         # 오류 내용(e)에는 인증키가 든 주소가 섞일 수 있어서, 오류 종류만 남긴다. 예) ConnectTimeout
         print("계산 실패:", type(e).__name__)
-        return {"past": None, "upcoming": [], "delays": [], "live_failed": [], **rules, "error": True}
+        return {"past": None, "upcoming": [], "delays": [], "live_failed": [], "bus_failed": False, **rules, "error": True}
     # 노선마다 지금 평균 몇 분 늦는지 (모르거나, 아직 화면에 보여 주지 않기로 한 노선이면 null)
-    delays = [{"line": leg["line"], "delay_min": subway.average_delay(t) if leg["show_delay"] else None}
-              for leg, t in zip(found["legs"], trains)]
+    delays = [{"line": o["line"], "delay_min": subway.average_delay(t) if o["show_delay"] else None}
+              for leg, t in zip(found["legs"], trains) for o in leg["options"] if o["kind"] == "subway"]
     # 실시간을 받지 못해 시간표로 보여 주는 노선들. 예) ["5호선"]. 모두 받았으면 빈 목록
     live_failed = [line for line, rows in live.items() if rows is None]
-    return {**result, "delays": delays, "live_failed": live_failed, **rules, "error": False}
+    return {**result, "delays": delays, "live_failed": live_failed,
+            "bus_failed": not all(x[2] for x in rides), **rules, "error": False}   # bus_failed: 버스를 못 받아 "약 N분마다"로만 보여 준다
 
 
 # ─────────────────────────────────────────────
