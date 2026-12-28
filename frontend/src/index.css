@@ -7,6 +7,8 @@ body { margin: 0; font-family: -apple-system, "Apple SD Gothic Neo", "Malgun Got
          padding: 8px 12px; margin-bottom: 10px; }   /* 지금 평균 지연, 실시간을 못 받았다는 안내 */
 
 /* 시작 화면 */
+.brand { display: flex; align-items: center; gap: 10px; font-size: 22px; font-weight: 800; letter-spacing: -.02em;
+         margin: 4px 4px 18px; }   /* 로고와 앱 이름 */
 .section { font-size: 15px; font-weight: 600; color: #6b7280; margin: 32px 4px 0; word-break: keep-all; }
 .route { font-size: 26px; font-weight: 700; margin: 8px 4px 14px; word-break: keep-all; }
 .pace { background: #fff; border-radius: 14px; padding: 14px 16px; box-shadow: 0 1px 2px rgba(0,0,0,.06); }

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="언제 나갈까">
+  <!-- 바탕 -->
+  <rect width="512" height="512" rx="116" fill="#1d1f23"/>
+  <g fill="none" stroke="#fff" stroke-width="44" stroke-linecap="round" stroke-linejoin="round">
+    <!-- 시계 테두리이면서 노선: 3시에서 시작해 한 바퀴 돌고, 6시에서 밖으로 나간다 -->
+    <path d="M392 248A136 136 0 1 0 256 384H310"/>
+    <!-- 시곗바늘 -->
+    <path stroke-width="38" d="M256 182V248L304 276"/>
+  </g>
+  <!-- 나갈 시각: 초록 역 -->
+  <circle cx="392" cy="384" r="38" fill="#34d399"/>
+</svg>

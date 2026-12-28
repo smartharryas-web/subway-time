@@ -62,7 +62,10 @@ function StartScreen({ route, pace, onPaceChange, onStart, trip, onTripChange, o
 
   return (
     <div className="start">
-      <div className="title">언제 나갈까</div>
+      <h1 className="brand">
+        <img src="/logo.svg" alt="" width="40" height="40" />
+        언제 나갈까
+      </h1>
       <DirectionSearch trip={trip} onTripChange={onTripChange} onFound={onFound} />
 
       <h2 className="section">실시간으로 나갈 시각을 볼 수 있는 경로</h2>
