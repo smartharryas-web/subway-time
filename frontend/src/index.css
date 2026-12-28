@@ -78,6 +78,25 @@ body { margin: 0; font-family: -apple-system, "Apple SD Gothic Neo", "Malgun Got
 .ride.bus { background: #def7ec; color: #046c4e; }
 .arrow { color: #6b7280; }
 
+/* 계산할 수 있는 추천 경로의 표시 */
+.can-watch { display: inline-block; margin-top: 12px; padding: 4px 10px; border-radius: 8px; font-size: 13px; font-weight: 700;
+             background: #def7ec; color: #046c4e; }
+.go.watch { margin: 0 0 16px; }
+
+/* 추천 경로의 나갈 시각: 타는 노선과 "역까지 약 N분" */
+.via { font-size: 14px; font-weight: 600; margin: -8px 4px 8px; word-break: keep-all; }
+.walkbar { margin: 0 4px 12px; font-size: 13px; color: #6b7280; word-break: keep-all; }
+.walkbar-line { display: flex; align-items: center; gap: 4px; }
+.walkbar button { min-height: 44px; border: 1px solid #d1d5db; border-radius: 10px; background: #fff; color: #374151;
+                  font: inherit; cursor: pointer; }
+.walkbar button:disabled { opacity: .4; }
+.walkbar-line button { border: 0; background: none; padding: 0 8px; text-decoration: underline; }
+.walkbar-edit { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.walkbar-edit button { min-width: 44px; font-size: 18px; }
+.walkbar-edit b { min-width: 48px; text-align: center; font-size: 17px; color: #1d1f23; }
+.walkbar-edit .walkbar-reset { margin-left: auto; padding: 0 12px; font-size: 14px; }
+.list-source { margin: 0 0 16px; }
+
 /* 더보기 / 접기 버튼 */
 .more { display: block; width: 100%; padding: 14px; border: 0; border-radius: 14px; cursor: pointer;
         background: #e5e7eb; color: #374151; font: inherit; font-size: 15px; font-weight: 600; }

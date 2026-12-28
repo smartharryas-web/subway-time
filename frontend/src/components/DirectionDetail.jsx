@@ -8,7 +8,9 @@ function walkText(min) {
 }
 
 // 추천 경로를 누르면 나오는 상세 화면
-function DirectionDetail({ trip, direction, onBack }) {
+// plan = 나갈 시각을 볼 수 있는지 { ok, reason }. 서버에서 이 기능이 꺼져 있으면 없다
+function DirectionDetail({ trip, direction, onBack, onWatch }) {
+  const { plan } = direction
   return (
     <div>
       <button className="back" onClick={onBack}>
@@ -20,7 +22,18 @@ function DirectionDetail({ trip, direction, onBack }) {
       <div className="detail">
         <div className="hint">{TIME_LABEL}</div>
         <div className="big">{duration(direction.total_min)}</div>
-        <div className="soon">이 경로의 실시간 나갈 시각은 준비 중이에요</div>
+        {!plan && <div className="soon">이 경로의 실시간 나갈 시각은 준비 중이에요</div>}
+        {plan?.ok && (
+          <button className="go watch" onClick={onWatch}>
+            나갈 시각 보기
+          </button>
+        )}
+        {plan && !plan.ok && (
+          <div className="soon">
+            <b>아직 이 경로의 시각은 볼 수 없어요</b>
+            <div>{plan.reason}</div>
+          </div>
+        )}
         {/* 구간 → 환승 → 구간 순서로 그린다. 환승 i는 구간 i 바로 다음이다 */}
         {direction.legs.map((leg, i) => {
           const transfer = direction.transfers[i]

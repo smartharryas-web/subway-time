@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { getRoutes } from './api.js'
+import { useCallback, useEffect, useState } from 'react'
+import { getPlans, getRoutes } from './api.js'
 import DirectionList from './components/DirectionList.jsx'
 import PlanList from './components/PlanList.jsx'
 import StartScreen from './components/StartScreen.jsx'
@@ -47,6 +47,9 @@ function App() {
     saveRoute(next)
   }
 
+  // 고른 경로의 계획을 물어보는 함수. 경로나 걸음 속도가 바뀔 때만 새로 만든다
+  const askPlans = useCallback(() => getPlans(route.id, pace), [route, pace])
+
   function startPlans() {
     setTrip(NO_TRIP) // 길찾기를 떠나므로 고른 장소를 버린다
     setStarted(true)
@@ -57,12 +60,21 @@ function App() {
       <DirectionList
         trip={trip}
         directions={directions}
+        pace={pace}
         onBack={() => setDirections(null)} // 시작 화면으로 돌아가면 받은 경로를 버린다
       />
     )
   }
   if (started) {
-    return <PlanList route={route} pace={pace} onBack={() => setStarted(false)} />
+    return (
+      <PlanList
+        from={route.from}
+        to={route.to}
+        ask={askPlans}
+        backText="← 처음으로"
+        onBack={() => setStarted(false)}
+      />
+    )
   }
   return (
     <div className="wrap">

@@ -49,7 +49,8 @@ function EveryRow({ leg }) {
 }
 
 // 타는 구간 한 줄. 첫 구간에는 기다리는 여유를, 갈아탄 뒤의 구간에는 지금 위치를 함께 보여 준다
-function LegRow({ leg, isFirst, bufferMin }) {
+// isOnly = 갈아타지 않는 경로. 구간이 하나뿐이라 여유와 위치를 모두 보여 준다
+function LegRow({ leg, isFirst, isOnly, bufferMin }) {
   if (leg.every) return <EveryRow leg={leg} />
   const isBus = leg.kind === 'bus'
   return (
@@ -58,8 +59,8 @@ function LegRow({ leg, isFirst, bufferMin }) {
       {leg.alight_at && ` → ${leg.alight} ${leg.alight_at}${leg.alight_estimated ? '쯤' : ''}`}
       {isFirst ? (
         <div className="hint">
-          {isBus ? '정류장' : `${leg.board}역`} 여유 {bufferMin}분
-          {(isBus || leg.status === 'no_live') && ` · ${whereText(leg)}`}
+          {isBus ? '정류장' : leg.board.endsWith('역') ? leg.board : `${leg.board}역`} 여유 {bufferMin}분
+          {(isBus || isOnly || leg.status === 'no_live') && ` · ${whereText(leg)}`}
         </div>
       ) : (
         <>
@@ -128,7 +129,7 @@ function PlanDetail({ plan, onBack }) {
         {/* 구간 → 환승 → 구간 순서로 그린다. 환승 i는 구간 i 바로 다음이다 */}
         {plan.legs.map((leg, i) => (
           <Fragment key={i}>
-            <LegRow leg={leg} isFirst={i === 0} bufferMin={plan.buffer_min} />
+            <LegRow leg={leg} isFirst={i === 0} isOnly={plan.legs.length === 1} bufferMin={plan.buffer_min} />
             {plan.transfers[i] && (
               <TransferRow transfer={plan.transfers[i]} before={leg} after={plan.legs[i + 1]} />
             )}

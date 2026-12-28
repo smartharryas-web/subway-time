@@ -72,7 +72,7 @@ function PlanCard({ plan, first, onOpen }) {
       </div>
       <div className="side">
         {plan.level && <span className={`badge ${plan.level}`}>{plan.level}</span>}
-        <Transfer plan={plan} />
+        {plan.transfers.length > 0 && <Transfer plan={plan} />}
       </div>
     </div>
   )

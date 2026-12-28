@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { getPlans } from '../api.js'
 import LevelGuide from './LevelGuide.jsx'
 import PlanCard from './PlanCard.jsx'
 import PlanDetail from './PlanDetail.jsx'
@@ -28,7 +27,9 @@ function findSame(plans, prev) {
 }
 
 // 목록 화면과 상세 화면. 화면이 보이는 동안 30초마다 새로 불러온다
-function PlanList({ route, pace, onBack }) {
+// ask = 계획을 물어보는 함수. 이 함수가 바뀌면(경로, 걸음 속도, 걷는 시간) 바로 다시 불러온다
+// top(data) = 제목 아래에 더 보여 줄 것, source = 맨 아래의 출처 표시. 둘 다 추천 경로에서만 쓴다
+function PlanList({ from, to, ask: askPlans, backText, onBack, top, source }) {
   const [data, setData] = useState(null) // 서버에서 받은 계획 목록
   const [opened, setOpened] = useState(null) // 열어 본 계획 (마지막으로 받은 내용을 그대로 보관)
   const [showAll, setShowAll] = useState(false) // "더보기"를 눌렀는지
@@ -40,7 +41,7 @@ function PlanList({ route, pace, onBack }) {
     let timer = null
     async function load() {
       const ask = ++lastAsk
-      const next = await getPlans(route.id, pace)
+      const next = await askPlans()
       if (ask !== lastAsk) return // 화면을 나갔거나, 더 나중에 물어본 것이 있으면 이 답은 버린다
       setData(next)
       if (next.transfer_range) {
@@ -71,7 +72,7 @@ function PlanList({ route, pace, onBack }) {
       clearInterval(timer)
       document.removeEventListener('visibilitychange', startOrStop)
     }
-  }, [route.id, pace])
+  }, [askPlans])
 
   // 막대 값이 바뀔 때마다 저장한다
   useEffect(() => saveLimit(limit), [limit])
@@ -81,6 +82,7 @@ function PlanList({ route, pace, onBack }) {
     return (
       <div className="wrap">
         <PlanDetail plan={opened} onBack={() => setOpened(null)} />
+        {source && <div className="source">{source}</div>}
       </div>
     )
   }
@@ -89,6 +91,7 @@ function PlanList({ route, pace, onBack }) {
 
   // 이 위치에서는 기다림이 길어도 "촉박" 기준보다 짧다 → 남은 계획이 모두 촉박
   const onlyTight =
+    range !== null && // 환승이 없으면 막대도 없다
     limit !== null &&
     upcoming.length > 0 &&
     limit - range.min < data.levels.tight_under_min &&
@@ -98,13 +101,15 @@ function PlanList({ route, pace, onBack }) {
     <div className="wrap list">
       <div>
         <span className="back" onClick={onBack}>
-          ← 처음으로
+          {backText}
         </span>
       </div>
       <div className="title">
-        {route.from} → {route.to} · 언제 나갈까
+        {from} → {to} · 언제 나갈까
       </div>
+      {top?.(data)}
       {renderList()}
+      {source && <div className="source list-source">{source}</div>}
       {range && (
         <TransferSlider
           range={range}
@@ -119,7 +124,9 @@ function PlanList({ route, pace, onBack }) {
   // 제목 아래에 나오는 부분: 계획 목록 (없으면 … 또는 --:--)
   function renderList() {
     if (data === null) return <div className="empty">…</div>
+    if (data.reason) return <div className="none">아직 이 경로의 시각은 볼 수 없어요. {data.reason}</div>
     // 앞으로의 계획도, 지난 계획도 없을 때만 --:--
+    if (data.no_express && !data.past) return <div className="none">오늘 남은 급행이 없어요</div>
     if (toList(data).length === 0) return <div className="empty">--:--</div>
 
     // 접혀 있으면 앞의 5개만 남긴다. 지난 계획 1개는 개수에 넣지 않고, 거르지도 않는다
@@ -151,6 +158,7 @@ function PlanList({ route, pace, onBack }) {
             onOpen={() => setOpened(plan)}
           />
         ))}
+        {data.no_express && <div className="none">오늘 남은 급행이 없어요</div>}
         {data.upcoming.length > 0 && upcoming.length === 0 && (
           <div className="none">환승 {limit}분 이하인 계획이 없어요</div>
         )}
@@ -162,7 +170,7 @@ function PlanList({ route, pace, onBack }) {
         <LevelGuide
           levels={data.levels}
           hasLevel={toList(data).some((p) => p.level !== null)}
-          noLevel={toList(data).some((p) => p.level === null)}
+          noLevel={toList(data).some((p) => p.level === null && p.transfers.length > 0)}
         />
       </>
     )
