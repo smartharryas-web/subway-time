@@ -8,9 +8,11 @@
 #
 # 지켜야 할 것
 # - 받은 결과를 저장하지 않는다 (변수에 모아 두기, 파일, 로그 모두). 카카오가 다시 쓰려는 저장을 허용하지 않는다.
-# - 카카오 결과로 서울시 API를 부르지 않는다. 허용되는지 문의 중이다.
+# - 좌표는 이 파일 밖으로 내보내지 않는다. 걷는 시간(분)을 나누는 데만 쓰고 버린다.
+# - 카카오 결과로 서울시 API를 불러도 되는지는 아직 허락을 받지 못했다. 그래서 잇는 기능은 기본으로 꺼져 있다 (main.py의 connect_on).
 # 문서: https://developers.kakao.com/docs/ko/kakaomap/rest-api
 
+import math
 import os
 
 import requests
@@ -82,27 +84,49 @@ def find_routes(start: dict, end: dict) -> list[dict]:
                                             "end_x": end["lng"], "end_y": end["lat"]})
     if body["status"] != "OK":
         raise SearchError(STATUS_KIND.get(body["status"], "failed"))
-    routes = [_to_route(r) for r in body["routes"]]
+    routes = [_to_route(r, start, end) for r in body["routes"]]
     routes = [r for r in routes if r["legs"]]   # 타는 구간이 하나도 없는 경로는 뺀다
     if not routes:
         raise SearchError("none")
     return routes
 
 
-def _minutes(sec: int) -> int:
+def _minutes(sec: float) -> int:
     """초 → 분 (반올림). 1초라도 있으면 최소 1분. 예) 342 → 6, 10 → 1"""
     return max(1, int(sec / 60 + 0.5)) if sec > 0 else 0
 
 
-def _to_route(raw: dict) -> dict:
+def _meters(a: dict, point: list[float]) -> float:
+    """두 곳의 직선거리(미터). point = 카카오가 주는 [경도, 위도]"""
+    east = (point[0] - a["lng"]) * math.cos(math.radians(a["lat"]))   # 경도 1도는 위도가 높을수록 짧다
+    return math.hypot(east, point[1] - a["lat"]) * 111195             # 위도 1도 = 약 111195미터
+
+
+def _first_walk(outer_sec: int, steps: list[dict], start: dict, end: dict) -> int | None:
+    """앞뒤가 합쳐진 걷기(초)에서 "첫 정류장까지"의 몫(분). 직선거리의 비율로 나눈다. 알 수 없으면 None.
+
+    첫 단계의 첫 점이 첫 정류장, 마지막 단계의 마지막 점이 마지막 정류장이다 (12-28에 역 위치와 비교해 확인).
+    예) 합쳐서 27분, 앞 629m와 뒤 608m → 27 × 629 ÷ (629 + 608) = 14분
+    승강장까지 가는 시간은 들어 있지 않다. 최소 시간은 trip.py가 정한다.
+    """
+    try:
+        before = _meters(start, steps[0]["path"]["points"][0])
+        after = _meters(end, steps[-1]["path"]["points"][-1])
+    except (KeyError, IndexError, TypeError):   # 좌표가 없음
+        return None
+    return _minutes(outer_sec * before / (before + after)) if before + after else 0
+
+
+def _to_route(raw: dict, start: dict, end: dict) -> dict:
     """카카오 경로 하나 → 우리 모양. 환승 i는 구간 i와 구간 i+1 사이다 (routes.py와 같은 규칙).
 
-    {"total_min": 24, "outer_walk_min": 3,
+    {"total_min": 24, "outer_walk_min": 3, "first_walk_min": 2,
      "legs": [{"kind": "subway", "lines": ["5호선"], "express_only": False,
                "board": "장한평", "alight": "왕십리", "ride_min": 6}, ...],
      "transfers": [{"walk_min": 5}]}
 
     outer_walk_min = 첫 정류장까지 걷기 + 마지막 정류장에서 걷기. 카카오가 나눠 주지 않아서 합친 값만 안다.
+    first_walk_min = 그중 첫 정류장까지의 몫. 거리로 나눈 어림값이다 (_first_walk)
     """
     legs, walks = [], []   # walks[i] = 구간 i를 타기 바로 전에 걸은 시간(초). 걷기 정보가 없으면 None
     walk = None
@@ -130,6 +154,7 @@ def _to_route(raw: dict) -> dict:
     # 걷는 시간을 모르는 환승이 있으면 그 시간도 섞여 있으므로, 앞뒤 걷기라고 말할 수 없다
     unknown = outer < 0 or any(t["walk_min"] is None for t in transfers)
     return {"total_min": _minutes(total), "outer_walk_min": None if unknown else _minutes(outer),
+            "first_walk_min": None if unknown else _first_walk(outer, raw["steps"], start, end),
             "legs": [leg for leg, _ in legs], "transfers": transfers}
 
 

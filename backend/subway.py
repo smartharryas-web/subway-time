@@ -137,12 +137,14 @@ def station_name(raw: str) -> str:
     return config.STATION_ALIASES.get(name, name)
 
 
-def line_arrivals(line: str, board: str, alight: str, now: datetime, live: list[dict] | None) -> list[dict]:
+def line_arrivals(line: str, board: str, alight: str, now: datetime, live: list[dict] | None,
+                  express_only: bool = False) -> list[dict]:
     """시간표를 저장해 둔 노선(지금은 4호선, 5호선, 경의중앙선)에서, board에서 타 alight에서 내릴 수 있는 열차 목록. 오늘 막차까지.
 
     방향은 시간표에서 저절로 정해진다: board를 먼저, alight를 나중에 지나는 열차만 고른다.
     그래서 alight 전에 끝나는 열차와 다른 갈래로 가는 열차도 함께 빠진다. 두 역 중 하나라도 서지 않는 급행도 뺀다.
     이미 board를 지난 열차도 넣는다. 그래야 지나간 계획이 목록에서 바로 사라지지 않는다.
+    express_only = 두 역 사이에서 한 역이라도 건너뛰는 급행만. 오늘 급행이 없으면 빈 목록이다.
     live = 실시간 위치. 받지 못했으면 None → 달리고 있을 열차도 시간표 시각으로 넣는다.
     열차 하나의 모양은 arrivals 설명 참고.
     """
@@ -151,6 +153,9 @@ def line_arrivals(line: str, board: str, alight: str, now: datetime, live: list[
              and not {board, alight} & t.get("passes", set())}
     if not rides:
         raise ValueError(f"갈아타지 않고 갈 수 없는 구간입니다: {line} {board} → {alight}")
+    if express_only:
+        rides = {no: t for no, t in rides.items()
+                 if any(t["stops"][board] < t["stops"][x] < t["stops"][alight] for x in t.get("passes", set()))}
 
     day = timetable.service_day(now)
     result = []
@@ -262,7 +267,7 @@ def arrivals(leg: dict, now: datetime, live: list[dict] | None) -> list[dict]:
     """
     line, board, alight = leg["line"], station_name(leg["board"]), station_name(leg["alight"])
     if timetable.line_trains(line, now):
-        return line_arrivals(line, board, alight, now, live)
+        return line_arrivals(line, board, alight, now, live, leg.get("express_only", False))
     # 시간표가 없는 노선이나 역이면, 틀린 시각을 보여 주지 않고 멈춘다
     raise ValueError(f"도착 시각을 계산할 수 없는 구간입니다: {line} {board} → {alight}")
 

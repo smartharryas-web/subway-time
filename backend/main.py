@@ -1,6 +1,7 @@
 # 서버(창구) 파일. 화면(frontend)의 요청을 받아서 계산 결과를 돌려준다.
 # 실행(backend 폴더에서): uv run fastapi dev
 
+import os
 from datetime import datetime
 from typing import Annotated
 
@@ -11,7 +12,8 @@ import bus                                          # 버스 도착정보
 import config
 import kakao as finder                              # 길찾기. 다른 길찾기로 바꿀 때는 이 줄만 고친다
 import subway                                       # ④ 서울시 API에서 가져오기 + 손질
-from calculator import build_plans, transfer_range  # ③ 계산 규칙
+import trip                                         # 찾은 경로 → 계산할 수 있는 경로
+from calculator import build_plans, transfer_range, walks  # ③ 계산 규칙
 from routes import ROUTES, find_route               # 경로 정보
 
 app = FastAPI()
@@ -58,7 +60,11 @@ def plans(route: str = ROUTES[0]["id"],
     if found is None:
         raise HTTPException(status_code=404, detail="없는 경로입니다")
 
-    now = datetime.now(subway.KST)
+    return calculate(found, pace, datetime.now(subway.KST))
+
+
+def calculate(found: dict, pace: int, now: datetime) -> dict:
+    """경로 하나(routes.py 모양)의 출발 계획. 정해 둔 경로와 길찾기로 찾은 경로가 같이 쓴다."""
     # 등급 기준과 막대 범위는 오류일 때도 보낸다. 막대로 거르는 일은 화면이 한다
     rules = {"levels": LEVELS, "transfer_range": transfer_range(found, pace)}
     try:
@@ -82,7 +88,7 @@ def plans(route: str = ROUTES[0]["id"],
 
 
 # ─────────────────────────────────────────────
-# 출발·도착으로 길찾기 (위의 /api/plans와는 이어져 있지 않다)
+# 출발·도착으로 길찾기. 찾은 경로의 나갈 시각은 connect_on()이 켜져 있을 때만 계산한다
 # ─────────────────────────────────────────────
 # 검색어와 좌표는 집 위치일 수 있다. 주소(URL)는 접속 기록에 남으므로, POST로 받아서 요청의 본문에 담는다.
 class PlaceQuery(BaseModel):
@@ -97,6 +103,37 @@ class Place(BaseModel):
 class Trip(BaseModel):
     start: Place
     end: Place
+
+
+# 찾은 경로의 나갈 시각을 물을 때 받는 것. 꼭 필요한 노선, 역, 걷는 시간만 받는다. 길이와 범위를 벗어나면 422로 막는다
+Name = Annotated[str, Field(min_length=1, max_length=50)]
+
+
+class FoundLeg(BaseModel):
+    lines: list[Name] = Field(min_length=1, max_length=10)
+    board: Name
+    alight: Name
+    express_only: bool = False
+
+
+class FoundTransfer(BaseModel):
+    walk_min: int | None = Field(ge=0, le=60)
+
+
+class FoundTrip(BaseModel):
+    legs: list[FoundLeg] = Field(min_length=1, max_length=2)
+    transfers: list[FoundTransfer] = Field(max_length=1)
+    first_walk_min: int | None = Field(ge=0, le=180)             # 자동으로 구한 값. 걸음 속도를 적용한다
+    my_walk_min: int | None = Field(default=None, ge=0, le=60)   # 직접 고친 값. 그대로 쓴다
+    pace: int = Field(default=config.PACE_NORMAL, ge=config.PACE_LOWEST, le=config.PACE_HIGHEST)
+
+
+def connect_on() -> bool:
+    """찾은 경로를 나갈 시각 계산에 이을지. 환경변수 CONNECT_DIRECTIONS가 on일 때만 켜진다. 기본은 꺼짐.
+
+    카카오의 허락을 아직 받지 못해서, 배포한 곳에서는 사용자가 정할 때까지 켜지 않는다.
+    """
+    return os.getenv("CONNECT_DIRECTIONS", "").strip().lower() == "on"
 
 
 def search(response: Response, name: str, work) -> dict:
@@ -134,4 +171,37 @@ def directions(body: Trip, response: Response):
     a, b = body.start, body.end
     if max(abs(a.lat - b.lat), abs(a.lng - b.lng)) < config.SAME_PLACE_DEG:
         return {"directions": [], "error": "same"}   # 물어볼 필요가 없으니 한도를 쓰지 않는다
-    return search(response, "directions", lambda: finder.find_routes(a.model_dump(), b.model_dump()))
+    return search(response, "directions", lambda: [for_screen(r) for r in finder.find_routes(a.model_dump(), b.model_dump())])
+
+
+def for_screen(found: dict) -> dict:
+    """켜져 있으면 계산할 수 있는지(plan)를 붙인다. 꺼져 있으면 예전과 똑같은 모양으로 보낸다."""
+    if connect_on():
+        return {**found, "plan": trip.check(found, datetime.now(subway.KST))}
+    return {key: value for key, value in found.items() if key != "first_walk_min"}
+
+
+@app.post("/api/trip-plans")
+def trip_plans(body: FoundTrip, response: Response):
+    """찾은 경로의 출발 계획. /api/plans와 같은 모양에 세 가지가 더 있다. 길찾기를 다시 부르지 않고, 받은 경로는 저장하지 않는다.
+
+    reason     계산할 수 없는 이유 (계산했으면 null)
+    first_walk 첫 역까지 걷는 시간. 예) {"min": 14, "auto": true}. auto가 false면 직접 고친 값
+    no_express 급행만 타는 경로인데 오늘 남은 급행이 없으면 true
+    """
+    response.headers["Cache-Control"] = "no-store"
+    if not connect_on():
+        raise HTTPException(status_code=404, detail="꺼져 있는 기능입니다")
+    now = datetime.now(subway.KST)
+    found = {"legs": [{"kind": "subway", **leg.model_dump()} for leg in body.legs],
+             "transfers": [t.model_dump() for t in body.transfers], "first_walk_min": body.first_walk_min}
+    try:
+        route = trip.make_route(found, now, body.my_walk_min)
+    except trip.Cannot as e:
+        return {"past": None, "upcoming": [], "delays": [], "live_failed": [], "bus_failed": False, "levels": LEVELS,
+                "transfer_range": None, "error": False, "reason": e.reason, "first_walk": None, "no_express": False}
+    result = calculate(route, body.pace, now)
+    express = any(leg.express_only for leg in body.legs)
+    return {**result, "reason": None,
+            "first_walk": {"min": walks(route, body.pace)[0], "auto": body.my_walk_min is None},
+            "no_express": express and not result["error"] and not result["upcoming"]}

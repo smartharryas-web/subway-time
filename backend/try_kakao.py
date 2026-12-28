@@ -16,7 +16,7 @@ if __name__ == "__main__":
     except kakao.SearchError as e:
         raise SystemExit(f"실패: {e.kind}")
     for i, route in enumerate(routes, 1):
-        print(f"\n[{i}] 총 {route['total_min']}분 · 환승 {len(route['transfers'])}번 · 앞뒤 걷기 {route['outer_walk_min']}분")
+        print(f"\n[{i}] 총 {route['total_min']}분 · 환승 {len(route['transfers'])}번 · 앞뒤 걷기 {route['outer_walk_min']}분 (첫 역까지 약 {route['first_walk_min']}분)")
         for j, leg in enumerate(route["legs"]):
             express = " (급행)" if leg["express_only"] else ""
             print(f"  {', '.join(leg['lines'])}{express}: {leg['board']} → {leg['alight']} {leg['ride_min']}분")

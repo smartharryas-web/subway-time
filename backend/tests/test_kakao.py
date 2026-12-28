@@ -35,6 +35,7 @@ def fake(monkeypatch):
     f = FakeKakao()
     monkeypatch.setattr(kakao.requests, "get", f.get)
     monkeypatch.setenv("KAKAO_REST_API_KEY", KEY)
+    monkeypatch.delenv("CONNECT_DIRECTIONS", raising=False)   # 내 PC의 .env에서 켜 두었어도 꺼진 모양을 확인한다
     return f
 
 

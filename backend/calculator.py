@@ -23,18 +23,21 @@ def walk_minutes(normal_min: int, pace: int) -> int:
 
 
 def check_route(route: dict) -> None:
-    """계산할 수 있는 모양의 경로인지 확인한다. 지금은 환승이 한 번인 경로만 계산한다."""
+    """계산할 수 있는 모양의 경로인지 확인한다. 지금은 환승이 없거나 한 번인 경로만 계산한다."""
     legs, transfers = len(route["legs"]), len(route["transfers"])
-    if legs != 2 or transfers != 1:
-        raise ValueError(f"환승이 한 번인 경로(구간 2개, 환승 1개)만 계산할 수 있습니다. 받은 경로: 구간 {legs}개, 환승 {transfers}개")
+    if legs not in (1, 2) or transfers != legs - 1:
+        raise ValueError(f"환승이 없거나 한 번인 경로만 계산할 수 있습니다. 받은 경로: 구간 {legs}개, 환승 {transfers}개")
 
 
-def transfer_range(route: dict, pace: int) -> dict:
+def transfer_range(route: dict, pace: int) -> dict | None:
     """화면 아래 "환승 N분 이하만 보기" 막대의 범위(분).
 
     예) 갈아타러 걷기가 5분이면 {"min": 5, "max": 12}  (12 = 5 + 기다림 상한 7)
+    환승이 없는 경로는 거를 것이 없어서 None.
     """
     check_route(route)
+    if not route["transfers"]:
+        return None
     walk = walk_minutes(route["transfers"][0]["walk_min"], pace)
     return {"min": walk, "max": walk + config.MAX_TRANSFER_WAIT_MIN}
 
@@ -52,10 +55,11 @@ def transfer_level(wait_min: float) -> str:
 
 
 def walks(route: dict, pace: int) -> tuple[int, int, timedelta]:
-    """(첫 역까지 걷기, 갈아타러 걷기, 처음 타는 시각보다 얼마나 먼저 나가는지)"""
+    """(첫 역까지 걷기, 갈아타러 걷기, 처음 타는 시각보다 얼마나 먼저 나가는지). 환승이 없으면 갈아타러 걷기는 0"""
     check_route(route)
-    walk_min = walk_minutes(route["walk_min"], pace)
-    transfer_walk_min = walk_minutes(route["transfers"][0]["walk_min"], pace)
+    # walk_fixed: 사용자가 직접 고친 시간. 이미 내 걸음으로 잰 값이라 걸음 속도를 또 적용하지 않는다
+    walk_min = route["walk_min"] if route.get("walk_fixed") else walk_minutes(route["walk_min"], pace)
+    transfer_walk_min = sum(walk_minutes(t["walk_min"], pace) for t in route["transfers"])
     return walk_min, transfer_walk_min, timedelta(minutes=walk_min + buffer_min(route))
 
 
@@ -111,6 +115,32 @@ def make_combos(route: dict, trains: list[list[dict]], pace: int) -> list[dict]:
         if at not in best or c["wait"] < best[at]["wait"]:
             best[at] = c
     return sorted(best.values(), key=lambda c: c["leave"])
+
+
+def make_single(route: dict, trains: list[dict], pace: int) -> list[dict]:
+    """갈아타지 않는 경로의 계획. 열차 한 대가 계획 하나다. 이미 떠난 열차는 뺀다.
+
+    예) 장한평 14:18 열차, 역까지 4분, 여유 1분 → 14:13에 나감
+    """
+    walk_min, _, before = walks(route, pace)
+    return [{"leave": train["at"] - before, "start": train["at"] - before, "first": train, "walk_min": walk_min}
+            for train in trains if not train["gone"]]
+
+
+def single_json(c: dict, route: dict, now: datetime, is_past: bool) -> dict:
+    """갈아타지 않는 계획 하나를 화면에 보내는 모양으로. 환승이 없어서 등급과 환승 시간은 None, transfers는 빈 목록이다."""
+    return {
+        "leave_at": c["leave"].strftime("%H:%M"),
+        "leave_in_min": int((c["leave"] - now).total_seconds() // 60),
+        "is_past": is_past,
+        "level": None,
+        "buffer_min": buffer_min(route),
+        "walk_to_station_min": c["walk_min"],
+        "total_walk_min": c["walk_min"],
+        "total_transfer_min": None,
+        "legs": [leg_json(route["legs"][0], c["first"])],
+        "transfers": [],
+    }
 
 
 def make_open(now: datetime, route: dict, trains: list[list[dict]], combos: list[dict], pace: int,
@@ -282,6 +312,14 @@ def build_plans(now: datetime, route: dict, trains: list[list[dict]], pace: int 
     upcoming: 오늘 앞으로 나갈 수 있는 좋은 계획 전부, 막차까지 (빠른 순)
     known_until: make_open 설명 참고. 지하철만 타는 경로는 주지 않아도 된다
     """
+    check_route(route)
+    order = lambda c: c["start"]   # 나갈 시각. 모르면 "늦어도 이때는 나가야 하는 시각"
+    if not route["transfers"]:
+        plans = sorted(make_single(route, trains[0], pace), key=order)
+        past = [c for c in plans if c["leave"] < now]
+        return {"past": single_json(past[-1], route, now, True) if past else None,
+                "upcoming": [single_json(c, route, now, False) for c in plans if c["leave"] >= now]}
+
     combos = make_combos(route, trains, pace)
     opened = make_open(now, route, trains, combos, pace, known_until)
     # 버스를 모르는 계획으로 보여 줄 지하철은, 한참 뒤의 아는 버스와 짝지은 계획으로 또 보여 주지 않는다
@@ -290,7 +328,6 @@ def build_plans(now: datetime, route: dict, trains: list[list[dict]], pace: int 
 
     past = pick_good([c for c in combos if c["leave"] < now]) + [c for c in opened if c["start"] < now]
     upcoming = pick_good([c for c in combos if c["leave"] >= now]) + [c for c in opened if c["start"] >= now]
-    order = lambda c: c["start"]   # 나갈 시각. 모르면 "늦어도 이때는 나가야 하는 시각"
 
     return {
         "past": to_json(max(past, key=order), route, now, True) if past else None,   # 지난 것 중 가장 최근
