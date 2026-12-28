@@ -137,9 +137,15 @@ def station_name(raw: str) -> str:
     return config.STATION_ALIASES.get(name, name)
 
 
+def rename_live(line: str, train: dict) -> dict:
+    """한 노선에서만 다르게 부르는 역 이름을 시간표와 같게 바꾼다. 예) 7호선 "총신대입구(이수)" → "이수" """
+    names = config.LIVE_ALIASES.get(line, {})
+    return {**train, **{key: names.get(station_name(train[key]), train[key]) for key in ("statnNm", "statnTnm")}}
+
+
 def line_arrivals(line: str, board: str, alight: str, now: datetime, live: list[dict] | None,
                   express_only: bool = False) -> list[dict]:
-    """시간표를 저장해 둔 노선(지금은 4호선, 5호선, 경의중앙선)에서, board에서 타 alight에서 내릴 수 있는 열차 목록. 오늘 막차까지.
+    """시간표를 저장해 둔 노선(config.LINES)에서, board에서 타 alight에서 내릴 수 있는 열차 목록. 오늘 막차까지.
 
     방향은 시간표에서 저절로 정해진다: board를 먼저, alight를 나중에 지나는 열차만 고른다.
     그래서 alight 전에 끝나는 열차와 다른 갈래로 가는 열차도 함께 빠진다. 두 역 중 하나라도 서지 않는 급행도 뺀다.
@@ -160,7 +166,7 @@ def line_arrivals(line: str, board: str, alight: str, now: datetime, live: list[
     day = timetable.service_day(now)
     result = []
     seen = set()   # 실시간 위치로 계산한 열차 번호
-    for t in live or []:
+    for t in (rename_live(line, t) for t in live or []):
         # 시간표에 없는 열차는 뺀다. 어느 역에 언제 서는지 몰라서 시각을 지어내야 하기 때문이다.
         # 틀린 시각을 보면 열차를 놓치지만, 한 대가 안 보이면 다음 열차를 타면 된다
         ride = rides.get(t["trainNo"])
@@ -191,7 +197,7 @@ def line_arrivals(line: str, board: str, alight: str, now: datetime, live: list[
     # 이미 출발했어야 하는데 안 보이는 열차는, 없을 수도 있으니 뺀다. (열차가 드문 노선은 타는 역에 올 시각까지 "unknown")
     # 단, 실시간을 받지 못했으면 안 보이는 것이 당연하니, 종착역에 닿을 시각 전인 열차는 모두 넣는다.
     grace = timedelta(minutes=config.NOT_SEEN_AFTER_MIN)
-    show_not_seen = line in config.SHOW_NOT_SEEN_LINES
+    show_not_seen = config.LINES[line]["show_not_seen"]
     for no, ride in rides.items():
         times = list(ride["stops"].values())
         waiting = timetable.at(day, times[0]) + grace >= now
@@ -233,7 +239,7 @@ def lateness(train: dict, ride: dict, day: date, now: datetime) -> timedelta | N
 def late_at(ride: dict, here: str, late: timedelta, target: str) -> timedelta:
     """here역에 late만큼 늦게 온 열차가, target역에는 얼마나 늦게 올지.
 
-    출발 시각을 모르는 노선(4호선, 5호선)은 끝까지 똑같이 늦는다고 본다.
+    출발 시각을 모르는 노선(서울교통공사 노선)은 끝까지 똑같이 늦는다고 본다.
     출발 시각을 아는 노선은 역을 하나씩 지나며 두 가지를 따진다.
       1) 오래 서는 역에서는 보통 시간(30초)만 서고 떠나 지연을 줄일 수 있다
          예) 5분 서는 역에 6분 늦게 옴 → 30초만 서고 떠남 → 1분 30초 늦음

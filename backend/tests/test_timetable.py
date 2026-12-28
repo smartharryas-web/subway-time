@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import main
+import config
 import subway
 import timetable
 import update_timetable
@@ -158,6 +159,12 @@ def test_make_line_groups_by_train():
     assert [t[0] for t in make_line({"1": [*k, blank, *more]})["days"]["1"]] == ["4310", "4002"]
     with pytest.raises(RuntimeError, match="겹치는"):
         make_line({"1": [*k, *rows("4310", "1", ("안산", "00:00:00", "09:00:00"), ("금정", "09:20:00", "00:00:00")), *more]})
+
+    # 3호선은 K가 번호 뒤에 붙는다. 예) 시간표 3257K = 실시간 3257. 이것도 겹치면 멈춘다
+    back = rows("3257K", "2", ("대화", "00:00:00", "07:00:00"), ("삼송", "07:10:00", "07:10:30"), ("오금", "08:20:00", "00:00:00"))
+    assert [t[0] for t in make_line({"1": back})["days"]["1"]] == ["3257"]
+    with pytest.raises(RuntimeError, match="겹치는"):
+        make_line({"1": [*back, *({**r, "TRAIN_NO": "3257"} for r in back)]})
 
     with pytest.raises(RuntimeError, match="역 순서"):   # 마지막 역이 빠진 채로 왔다
         make_line({"1": a[:-1]})
@@ -337,6 +344,45 @@ def test_line4_live_train(monkeypatch):
     now = datetime(2026, 12, 26, 22, 28, tzinfo=subway.KST)
     [x] = [x for x in subway.arrivals({"line": "4호선", "board": "이촌", "alight": "총신대입구"}, now, [live]) if x["status"] == "live"]
     assert x["alight_at"] == datetime(2026, 12, 26, 22, 27, 44, tzinfo=subway.KST) and x["gone"]
+
+
+# ── 저장된 진짜 3호선, 7호선, 8호선 시간표로 확인
+def test_every_line_has_a_timetable():
+    # 계산한다고 적은 노선과 시간표를 저장한 노선이 같아야 한다. 열차 번호는 실시간처럼 숫자만 남는다
+    lines = timetable.load()["lines"]
+    assert lines.keys() == config.LINES.keys()
+    assert all(t[0].isdigit() for line in lines.values() for day in line["days"].values() for t in day)
+
+
+@pytest.mark.parametrize("line, board, alight, low, high", [
+    ("3호선", "경복궁", "고속터미널", 20, 25), ("7호선", "고속터미널", "이수", 3, 6), ("8호선", "잠실", "천호(풍납토성)", 4, 8)])
+def test_real_new_lines(monkeypatch, line, board, alight, low, high):
+    for a, b in ((board, alight), (alight, board)):
+        for day in (23, 26, 25):   # 평일, 토요일, 공휴일
+            found = real(monkeypatch, a, b, day, "04:30", line)
+            assert len(found) > 110
+            assert all(low <= (x["alight_at"] - x["at"]).total_seconds() / 60 <= high for x in found)
+
+
+def test_line7_isu_live_name():
+    # 7호선 이수역은 실시간에 4호선 역 이름인 "총신대입구(이수)"로 나온다 (12-28에 받은 모양)
+    ride = next(t for t in timetable.line_trains("7호선", datetime(2026, 12, 28, 18, tzinfo=subway.KST)).items()
+                if t[1]["updn"] == "1" and {"고속터미널", "이수", "석남"} <= t[1]["stops"].keys() and t[1]["stops"]["이수"] > 17 * 3600)
+    came = timetable.at(datetime(2026, 12, 28).date(), ride[1]["stops"]["이수"])
+    live = {"trainNo": ride[0], "statnNm": "총신대입구(이수)", "statnTnm": "석남", "trainSttus": "1",
+            "updnLine": "1", "recptnDt": came.strftime("%Y-%m-%d %H:%M:%S")}
+    [x] = [x for x in subway.line_arrivals("7호선", "이수", "석남", came, [live]) if x["status"] == "live"]
+    assert (x["train_no"], x["station"], x["stops_away"], x["at"]) == (ride[0], "이수", 0, came)
+    assert subway.rename_live("4호선", live) == live   # 4호선에서는 바꾸지 않는다
+
+
+def test_line8_train_waiting_for_its_run():
+    # 12-28 17:31에 8240번은 암사에 서 있었고 종착역도 "암사"였다. 18:09에 모란에서 떠날 열차라, 시간표대로 넣는다
+    live = {"trainNo": "8240", "statnNm": "암사", "statnTnm": "암사", "trainSttus": "1",
+            "updnLine": "0", "recptnDt": "2026-12-28 17:31:12"}
+    now = datetime(2026, 12, 28, 17, 32, tzinfo=subway.KST)
+    [x] = [x for x in subway.line_arrivals("8호선", "잠실", "별내", now, [live]) if x["train_no"] == "8240"]
+    assert x["status"] == "timetable"
 
 
 def test_download_continues_where_it_stopped(monkeypatch, tmp_path):

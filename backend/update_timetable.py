@@ -1,6 +1,6 @@
 # 하루 시간표를 받아서 timetable.json으로 저장하는 도구 (서비스와 별개)
 # 실행(backend 폴더에서): uv run python update_timetable.py          ← 전부
-#                          uv run python update_timetable.py 5호선    ← 5호선만 (약 340번 부른다. 4호선은 약 310번)
+#                          uv run python update_timetable.py 5호선    ← 5호선만 (약 340번 부른다. 노선마다 역 수 × 6번)
 #                          uv run python update_timetable.py 경의중앙선 ← 경의중앙선만 (약 115번 부른다)
 # 중간에 끊기면 다시 실행한다. 받아 둔 역은 건너뛰고 이어서 받는다.
 #
@@ -60,10 +60,10 @@ def neighbors() -> set[tuple[str, str]]:
 
 
 # ─────────────────────────────────────────────
-# 서울교통공사 노선 (지금은 4호선, 5호선): 역마다 받아서 → 열차별로 묶기
+# 서울교통공사 노선 (config.py의 LINES에서 seoul_name이 있는 노선): 역마다 받아서 → 열차별로 묶기
 # ─────────────────────────────────────────────
-# 노선 이름(실시간 위치 API와 같은 이름) → 시간표 API가 쓰는 노선 이름
-SEOUL_LINES = {"4호선": "04호선", "5호선": "05호선"}
+# 노선 이름(실시간 위치 API와 같은 이름) → 시간표 API가 쓰는 노선 이름. 예) "5호선" → "05호선"
+SEOUL_LINES = {name: line["seoul_name"] for name, line in config.LINES.items() if line["seoul_name"]}
 RAW_DIR = Path(__file__).parent / "data" / "timetable_raw"   # 받는 중인 것을 두는 곳 (깃에 올리지 않음). 다 끝나면 지운다
 RAW_KEEP_SEC = 3 * 24 * 3600   # 이보다 오래된 것은 옛 시간표일 수 있어서 다시 받는다
 PAUSE_SEC = 0.3                # 한 번 부르고 쉬는 시간. 한꺼번에 몰아서 부르지 않는다
@@ -126,6 +126,14 @@ def fetch_line(line: str) -> dict[str, list[dict]]:
     return days
 
 
+def live_no(no: str) -> str:
+    """시간표의 열차 번호를 실시간 위치 API와 같게 맞춘다. 코레일이 운행하는 열차에는 "K"가 붙어 있다.
+
+    예) 4호선 "K4662" → "4662", 3호선 "3257K" → "3257"
+    """
+    return no.removeprefix("K").removesuffix("K")
+
+
 def make_line(days: dict[str, list[dict]]) -> dict:
     """역별로 받은 줄들을 열차별로 묶는다. (모양은 timetable.py의 line_trains 설명 참고)
 
@@ -154,8 +162,7 @@ def make_line(days: dict[str, list[dict]]) -> dict:
         normal = {hop for t in trains.values() if len(t["route"]) > 2 for hop in pairwise(t["route"])}
         trains = {no: t for no, t in trains.items() if len(t["route"]) > 2 or tuple(t["route"]) in normal}
 
-        # 4호선은 코레일이 운행하는 열차 번호 앞에 "K"가 붙어 있다. 실시간 위치 API에는 없으니 뗀다. 예) "K4662" → "4662"
-        if len({no.removeprefix("K") for no in trains}) != len(trains):
+        if len({live_no(no) for no in trains}) != len(trains):
             raise RuntimeError("K를 떼면 번호가 겹치는 열차가 있습니다")
 
         made[tag] = []
@@ -163,7 +170,7 @@ def make_line(days: dict[str, list[dict]]) -> dict:
             if t["route"] not in routes:
                 routes.append(t["route"])
             # 시간표 API의 "1" 상행, "2" 하행 → 실시간 위치 API의 "0" 상행, "1" 하행
-            made[tag].append([no.removeprefix("K"), {"1": "0", "2": "1"}[t["inout"]], routes.index(t["route"]),
+            made[tag].append([live_no(no), {"1": "0", "2": "1"}[t["inout"]], routes.index(t["route"]),
                               [sec for sec, _ in t["stops"]]])
     return {"routes": routes, "days": made}
 

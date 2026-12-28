@@ -12,13 +12,6 @@ import timetable
 from routes import subway as subway_option
 from subway import station_name
 
-# 계산할 수 있는 노선 → (짧은 이름, 그림, 지금 평균 지연을 보여 줄지). 저장한 시간표가 있는 노선만 적는다
-LINES = {
-    "4호선": ("4호선", "🚇", True),
-    "5호선": ("5호선", "🚇", False),
-    "경의중앙선": ("경의중앙", "🚆", True),
-}
-
 
 class Cannot(Exception):
     """이 경로의 나갈 시각은 계산할 수 없다. reason = 화면에 보여 줄 이유. 예) "2호선은 아직 지원하지 않아요" """
@@ -49,16 +42,12 @@ def make_leg(leg: dict, now: datetime) -> dict:
     if leg["kind"] != "subway":
         raise Cannot("버스가 들어 있어요")
     for line in leg["lines"]:
-        if line not in LINES:
+        if line not in config.LINES:
             raise Cannot(f"{topic(line)} 아직 지원하지 않아요")
     board, alight = station_name(leg["board"]), station_name(leg["alight"])
     if not leg["lines"] or not all(connected(line, board, alight, now) for line in leg["lines"]):
         raise Cannot("시간표에서 역을 찾지 못했어요")
-    options = []
-    for line in leg["lines"]:
-        short, icon, show_delay = LINES[line]
-        options.append({**subway_option(line, short, icon, board, alight, show_delay), "express_only": leg["express_only"]})
-    return {"options": options}
+    return {"options": [{**subway_option(line, board, alight), "express_only": leg["express_only"]} for line in leg["lines"]]}
 
 
 def make_route(found: dict, now: datetime, my_walk_min: int | None = None) -> dict:

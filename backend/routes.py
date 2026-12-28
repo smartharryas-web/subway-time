@@ -17,14 +17,14 @@ import config
 #   usual      (버스) 기록으로 알아낸 평소 모습. 아직 없어서 None. 적는 방법은 calculator.usual_wait 설명 참고
 
 
-def subway(line: str, short: str, icon: str, board: str, alight: str, show_delay: bool) -> dict:
+def subway(line: str, board: str, alight: str) -> dict:
     """지하철 하나. 방향과 이동 시간은 적지 않는다. subway.py가 시간표로 알아낸다.
 
-    short = 좁은 카드에 쓰는 짧은 이름, board = 타는 역, alight = 내리는 역
-    show_delay = 목록 맨 위에 "지금 평균 N분 지연"을 보여 줄지
+    board = 타는 역, alight = 내리는 역. 짧은 이름과 그림은 config.py의 LINES에서 가져온다
     """
-    return {"kind": "subway", "line": line, "line_short": short, "icon": icon,
-            "board": board, "alight": alight, "show_delay": show_delay}
+    info = config.LINES[line]
+    return {"kind": "subway", "line": line, "line_short": info["short"], "icon": info["icon"],
+            "board": board, "alight": alight, "show_delay": info["show_delay"]}
 
 
 def bus(line: str, board: tuple[str, str], alight: tuple[str, str], ride_min: int, every_min: int) -> dict:
@@ -55,8 +55,8 @@ ROUTES = [
         "to": "이촌",
         "walk_min": 4,                 # 캠퍼스 → 장한평역 승강장
         "legs": [
-            {"options": [subway("5호선", "5호선", "🚇", "장한평", "왕십리", show_delay=False)]},
-            {"options": [subway("경의중앙선", "경의중앙", "🚆", "왕십리", "이촌", show_delay=True)]},
+            {"options": [subway("5호선", "장한평", "왕십리")]},
+            {"options": [subway("경의중앙선", "왕십리", "이촌")]},
         ],
         "transfers": [
             {"station": "왕십리", "walk_min": 5},   # 갈아타러 "보통 걸음"으로 걷는 시간(분)
@@ -68,7 +68,7 @@ ROUTES = [
         "to": "과천지식정보타운",
         "walk_min": 10,
         "legs": [
-            {"options": [subway("4호선", "4호선", "🚇", "이촌", "총신대입구", show_delay=True)]},
+            {"options": [subway("4호선", "이촌", "총신대입구")]},
             {
                 # 걸리는 시간은 12-26 밤과 12-28 오전 기록 7대에서 가장 긴 값을 올린 것. 내리는 시각을 보여 줄 때만 쓴다
                 "options": [
@@ -102,7 +102,7 @@ ROUTES = [
                 "every": FOUR_BUSES,
                 "usual": None,
             },
-            {"options": [subway("4호선", "4호선", "🚇", "총신대입구", "이촌", show_delay=True)]},
+            {"options": [subway("4호선", "총신대입구", "이촌")]},
         ],
         "transfers": [{"station": "총신대입구", "walk_min": 4}],
     },

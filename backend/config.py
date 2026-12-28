@@ -28,14 +28,31 @@ RELAXED_FROM_MIN = 5   # 기다림이 5분 이상이면 "여유", 그 사이는 
 HOLIDAYS = ["2026-12-25", "2027-01-01"]
 # 시간표상 출발했어야 하는데 이 시간(분)이 지나도 실시간 위치에 안 보이면, 없는 열차일 수 있어서 뺀다
 NOT_SEEN_AFTER_MIN = 3
-# 단, 여기 적은 노선은 빼지 않고 "확인 안 됨"이라고 표시해서 보여 준다. 열차가 드물어서 한 대가 빠지면 많이 기다리게 된다
-SHOW_NOT_SEEN_LINES = ["경의중앙선"]
+
+# 나갈 시각을 계산할 수 있는 노선. 노선은 여기에만 적는다. 새 노선은 여기에 더하고 update_timetable.py로 시간표를 받는다
+# 이름은 실시간 위치 API와 카카오가 쓰는 이름과 같아야 한다
+#   short         좁은 카드에 쓰는 짧은 이름
+#   seoul_name    서울시 시간표 API가 쓰는 이름. None이면 국가철도공단에서 받는다
+#   show_delay    목록 맨 위에 "지금 평균 N분 지연"을 보여 줄지
+#   show_not_seen 떠났어야 하는데 안 보이는 열차를 빼지 않고 "확인 안 됨"으로 보여 줄지.
+#                 열차가 드문 노선은 한 대가 빠지면 많이 기다리게 된다
+LINES = {
+    "3호선": {"short": "3호선", "icon": "🚇", "seoul_name": "03호선", "show_delay": True, "show_not_seen": False},
+    "4호선": {"short": "4호선", "icon": "🚇", "seoul_name": "04호선", "show_delay": True, "show_not_seen": False},
+    "5호선": {"short": "5호선", "icon": "🚇", "seoul_name": "05호선", "show_delay": False, "show_not_seen": False},
+    "7호선": {"short": "7호선", "icon": "🚇", "seoul_name": "07호선", "show_delay": True, "show_not_seen": False},
+    "8호선": {"short": "8호선", "icon": "🚇", "seoul_name": "08호선", "show_delay": True, "show_not_seen": False},
+    "경의중앙선": {"short": "경의중앙", "icon": "🚆", "seoul_name": None, "show_delay": True, "show_not_seen": True},
+}
 
 # 보통 역에 서 있는 시간(초). 이보다 오래 서기로 한 역에서는, 늦은 열차가 이만큼만 서고 떠나 지연을 줄일 수 있다
 NORMAL_STOP_SEC = 30
 
 # 실시간 위치 API와 시간표가 다르게 부르는 역. 예) 실시간 "서울" = 시간표 "서울역"
 STATION_ALIASES = {"서울": "서울역"}
+# 그중 한 노선에서만 바꿔야 하는 것 (12-28 실시간의 역 번호와 열차가 지나는 순서로 확인)
+# 7호선 이수역은 실시간에 "총신대입구(이수)"로 나온다. 4호선에서는 그대로 "총신대입구"라서 노선마다 따로 적는다
+LIVE_ALIASES = {"7호선": {"총신대입구": "이수", "뚝섬유원지": "자양", "춘의역": "춘의"}}
 
 # 실시간 위치가 시간표보다 이만큼(분) 넘게 빠르면 믿지 않는다. 다음에 달릴 번호를 미리 단 열차일 수 있다
 TOO_EARLY_MIN = 5

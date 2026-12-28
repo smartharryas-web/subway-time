@@ -197,3 +197,12 @@ def test_off_by_default(monkeypatch, value):
     # 꺼져 있으면 예전과 항목까지 똑같고, 계산 창구도 없다
     assert set(search(monkeypatch, raw())) == {"total_min", "outer_walk_min", "legs", "transfers"}
     assert ask(DIRECT).status_code == 404
+
+
+def test_new_lines_call_only_what_they_need(monkeypatch):
+    calls = []
+    monkeypatch.setattr(subway, "fetch_positions", lambda line: calls.append(line) or [])
+    r = ask(found(leg("3호선", "경복궁(정부서울청사)", "고속터미널"), leg("7호선", "고속터미널", "이수"), walks=(4,))).json()
+    assert r["error"] is False and r["upcoming"]
+    assert [x["line"] for x in r["upcoming"][0]["legs"]] == ["3호선", "7호선"]
+    assert calls == ["3호선", "7호선"]   # 실시간은 경로에 있는 노선만 부른다
