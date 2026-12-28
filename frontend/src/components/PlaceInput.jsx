@@ -3,10 +3,11 @@ import { searchPlaces } from '../api.js'
 import { placeError } from '../words.js'
 
 // 출발 또는 도착 한 칸: 이름을 적고 [검색] → 후보 중에서 고르기
-// place = 고른 장소. 아직 안 골랐으면 null
-function PlaceInput({ label, place, disabled, onChange }) {
-  const [text, setText] = useState('')
-  const [found, setFound] = useState(null) // 검색 결과 { places, error }. 고르면 바로 버린다
+// place = 고른 장소. 아직 안 골랐으면 null. 고른 장소에는 내가 친 검색어(query)도 같이 담는다
+// seed = 처음부터 채워 둘 것 { query, places }. 즐겨찾기의 장소를 다시 골라야 할 때만 있다
+function PlaceInput({ label, place, seed, disabled, onChange }) {
+  const [text, setText] = useState(seed?.query ?? '')
+  const [found, setFound] = useState(seed ?? null) // 검색 결과 { query, places, error }. 고르면 바로 버린다
   const [busy, setBusy] = useState(false)
 
   async function submit(e) {
@@ -15,12 +16,12 @@ function PlaceInput({ label, place, disabled, onChange }) {
     if (!query || busy) return
     setBusy(true)
     setFound(null)
-    setFound(await searchPlaces(query))
+    setFound({ ...(await searchPlaces(query)), query })
     setBusy(false)
   }
 
   function choose(next) {
-    onChange(next)
+    onChange({ ...next, query: found.query })
     setFound(null)
   }
 
@@ -64,6 +65,11 @@ function PlaceInput({ label, place, disabled, onChange }) {
           </button>
         </div>
       </form>
+      {seed && found === seed && (
+        <div className="notice" role="alert">
+          즐겨찾기에 저장한 장소를 찾지 못했어요. 다시 골라 주세요. 고르고 경로를 찾으면 즐겨찾기도 바뀌어요.
+        </div>
+      )}
       {found?.error && (
         <div className="notice" role="alert">
           {placeError(found.error)}

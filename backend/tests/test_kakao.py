@@ -66,12 +66,12 @@ def directions(start=A, end=B):
 # ── 장소 검색 ──
 def test_places(fake):
     fake.body = {"documents": [
-        {"place_name": "가역", "road_address_name": "서울 가로 1", "address_name": "서울 가동 1", "x": "127.1", "y": "37.5"},
-        {"place_name": "나공원", "road_address_name": "", "address_name": "서울 나동 2", "x": "127.2", "y": "37.6"}]}
+        {"id": "11", "place_name": "가역", "road_address_name": "서울 가로 1", "address_name": "서울 가동 1", "x": "127.1", "y": "37.5"},
+        {"id": "12", "place_name": "나공원", "road_address_name": "", "address_name": "서울 나동 2", "x": "127.2", "y": "37.6"}]}
     res = client.post("/api/places", json={"query": " 가역 "})
     assert res.json() == {"error": None, "places": [
-        {"name": "가역", "address": "서울 가로 1", "lat": 37.5, "lng": 127.1},
-        {"name": "나공원", "address": "서울 나동 2", "lat": 37.6, "lng": 127.2}]}
+        {"id": "11", "name": "가역", "address": "서울 가로 1", "lat": 37.5, "lng": 127.1},
+        {"id": "12", "name": "나공원", "address": "서울 나동 2", "lat": 37.6, "lng": 127.2}]}
     assert res.headers["cache-control"] == "no-store"
     assert fake.calls[0][1]["query"] == "가역"
 

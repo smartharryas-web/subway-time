@@ -63,11 +63,11 @@ def _call(path: str, params: dict) -> dict:
 # 2) 장소 검색
 # ─────────────────────────────────────────────
 def find_places(query: str) -> list[dict]:
-    """장소 이름 → 후보 목록. 예) [{"name": "서울역", "address": "서울 중구 ...", "lat": 37.55, "lng": 126.97}]"""
+    """장소 이름 → 후보 목록. id = 같은 장소인지 알아볼 때 쓰는 번호. 예) [{"id": "8", "name": "서울역", "address": "서울 중구 ...", "lat": 37.55, "lng": 126.97}]"""
     found = _call("/local/search/keyword.json", {"query": query, "size": PLACE_COUNT})["documents"]
     if not found:
         raise SearchError("none")
-    return [{"name": p["place_name"],
+    return [{"id": p["id"], "name": p["place_name"],
              "address": p["road_address_name"] or p["address_name"],   # 도로명 주소가 없으면 지번 주소
              "lat": float(p["y"]), "lng": float(p["x"])} for p in found]
 

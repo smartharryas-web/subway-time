@@ -155,7 +155,7 @@ def search(response: Response, name: str, work) -> dict:
 
 @app.post("/api/places")
 def places(body: PlaceQuery, response: Response):
-    """장소 후보. 예) {"places": [{"name", "address", "lat", "lng"}], "error": null}"""
+    """장소 후보. 예) {"places": [{"id", "name", "address", "lat", "lng"}], "error": null}"""
     query = body.query.strip()
     if not query:
         return {"places": [], "error": "none"}

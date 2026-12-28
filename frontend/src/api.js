@@ -38,7 +38,7 @@ async function postJson(url, body) {
   return await res.json()
 }
 
-// 장소 후보. 예) { places: [{ name, address, lat, lng }], error: null }
+// 장소 후보. 예) { places: [{ id, name, address, lat, lng }], error: null }
 export async function searchPlaces(query) {
   try {
     return await postJson('/api/places', { query })
