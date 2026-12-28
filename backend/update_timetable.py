@@ -10,7 +10,7 @@
 
 import json
 import os
-import shutil
+import statistics
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -126,19 +126,21 @@ def fetch_line(line: str) -> dict[str, list[dict]]:
     return days
 
 
-def live_no(no: str) -> str:
-    """시간표의 열차 번호를 실시간 위치 API와 같게 맞춘다. 코레일이 운행하는 열차에는 "K"가 붙어 있다.
+def live_no(line: str, no: str) -> str:
+    """시간표의 열차 번호를 실시간 위치 API와 같게 맞춘다. 붙는 글자는 config.py의 LINES에 적혀 있다.
 
-    예) 4호선 "K4662" → "4662", 3호선 "3257K" → "3257"
+    예) 4호선 "K4662" → "4662", 3호선 "3257K" → "3257", 9호선 "E9643" → "9643"
     """
-    return no.removeprefix("K").removesuffix("K")
+    return no.strip(config.LINES[line]["letters"])
 
 
-def make_line(days: dict[str, list[dict]]) -> dict:
+def make_line(line: str, days: dict[str, list[dict]]) -> dict:
     """역별로 받은 줄들을 열차별로 묶는다. (모양은 timetable.py의 line_trains 설명 참고)
 
     같은 역들을 지나는 열차가 많아서, 역 순서는 routes에 한 번만 적고 열차는 그 번호만 가진다.
+    급행이 있는 노선은 make_rail_line처럼 역마다 서 있는 시간(초)을 하나 더 붙인다. 급행이 지나치는 역은 None
     """
+    info = config.LINES[line]
     routes, made = [], {}
     for tag, rows in days.items():
         trains = {}
@@ -149,10 +151,12 @@ def make_line(days: dict[str, list[dict]]) -> dict:
                 continue   # 첫 역이 아닌데 도착 시각이 없는 빈 줄. 예) 안산에서 떠나는 4310번에 붙어 있는 "오이도"
             t = trains.setdefault(r["TRAIN_NO"], {"inout": r["INOUT_TAG"], "stops": [],
                                                   "ends": (r["SUBWAYSNAME"], r["SUBWAYENAME"])})
-            t["stops"].append((to_sec(r["LEFTTIME"] if is_first else r["ARRIVETIME"]), r["STATION_NM"]))
+            sec = to_sec(r["LEFTTIME"] if is_first else r["ARRIVETIME"])
+            is_end = is_first or r["STATION_NM"] == r["SUBWAYENAME"]
+            t["stops"].append((sec, r["STATION_NM"], 0 if is_end else to_sec(r["LEFTTIME"]) - sec))
         for no, t in trains.items():
-            t["stops"].sort()
-            t["route"] = [name for _, name in t["stops"]]
+            t["stops"].sort(key=lambda x: x[:2])
+            t["route"] = [name for _, name, _ in t["stops"]]
             # 첫 역·마지막 역이 시간표에 적힌 출발역·종착역과 다르거나 같은 역이 두 번 나오면, 잘못 묶인 것이다
             if (t["route"][0], t["route"][-1]) != t["ends"] or len(set(t["route"])) != len(t["route"]):
                 raise RuntimeError(f"{no} 열차의 역 순서가 이상합니다")
@@ -162,17 +166,46 @@ def make_line(days: dict[str, list[dict]]) -> dict:
         normal = {hop for t in trains.values() if len(t["route"]) > 2 for hop in pairwise(t["route"])}
         trains = {no: t for no, t in trains.items() if len(t["route"]) > 2 or tuple(t["route"]) in normal}
 
-        if len({live_no(no) for no in trains}) != len(trains):
-            raise RuntimeError("K를 떼면 번호가 겹치는 열차가 있습니다")
+        if len({live_no(line, no) for no in trains}) != len(trains):
+            raise RuntimeError("글자를 떼면 번호가 겹치는 열차가 있습니다")
+        if info["express"]:
+            add_passes(trains)
 
         made[tag] = []
-        for no, t in sorted(trains.items(), key=lambda x: x[1]["stops"]):
-            if t["route"] not in routes:
-                routes.append(t["route"])
-            # 시간표 API의 "1" 상행, "2" 하행 → 실시간 위치 API의 "0" 상행, "1" 하행
-            made[tag].append([live_no(no), {"1": "0", "2": "1"}[t["inout"]], routes.index(t["route"]),
-                              [sec for sec, _ in t["stops"]]])
+        for no, t in sorted(trains.items(), key=lambda x: [stop[:2] for stop in x[1]["stops"]]):
+            route = [name for _, name, _ in t["stops"]]
+            if route not in routes:
+                routes.append(route)
+            made[tag].append([live_no(line, no), info["updn"][t["inout"]], routes.index(route), [sec for sec, _, _ in t["stops"]],
+                              *([[stay for _, _, stay in t["stops"]]] if info["express"] else [])])
     return {"routes": routes, "days": made}
+
+
+def add_passes(trains: dict[str, dict]) -> None:
+    """급행이 지나치는데 시간표에 줄이 없는 역을 끼워 넣는다 (9호선). 서 있는 시간은 None = 서지 않음.
+
+    지나가는 시각은 진짜가 아니라 어림값이다. 두 정차역 사이 시간을, 일반 열차가 역 사이를 달리는 시간의 비율로 나눈다.
+    예) 급행이 염창 → 당산을 4분에 가고, 일반이 염창-신목동-선유도-당산을 2분, 1분, 1분에 달리면 → 신목동은 2분 뒤, 선유도는 3분 뒤
+    그래서 이 시각은 실시간 위치로 얼마나 늦는지 구할 때만 쓴다. 타거나 내리는 시각으로는 쓰지 않는다 (timetable.py의 passes).
+    """
+    runs = {}   # (역, 다음 역) → 모든 열차가 달린 시간들
+    for t in trains.values():
+        for (a_sec, a, a_stay), (b_sec, b, _) in pairwise(t["stops"]):
+            runs.setdefault((a, b), []).append(b_sec - a_sec - (a_stay or 0))
+    full = sorted((t["route"] for t in trains.values()), key=len, reverse=True)   # 역이 많은 것부터 = 모든 역에 서는 열차
+    between = {}   # (역, 다음에 서는 역) → 그 사이 역까지 넣은 순서
+    for a, b in runs:
+        path = next(r for r in full if a in r and b in r and r.index(a) < r.index(b))
+        between[a, b] = path[path.index(a):path.index(b) + 1]
+    for t in trains.values():
+        stops = t["stops"][:1]
+        for (a_sec, a, a_stay), last in pairwise(t["stops"]):
+            hops = [statistics.median(runs[hop]) for hop in pairwise(between[a, last[1]])]
+            left = a_sec + (a_stay or 0)
+            for i, name in enumerate(between[a, last[1]][1:-1], 1):
+                stops.append((round(left + (last[0] - left) * sum(hops[:i]) / sum(hops)), name, None))
+            stops.append(last)
+        t["stops"] = stops
 
 
 # ─────────────────────────────────────────────
@@ -259,7 +292,7 @@ if __name__ == "__main__":
     try:
         for name in wanted:
             if name in SEOUL_LINES:
-                data["lines"][name] = make_line(fetch_line(name))
+                data["lines"][name] = make_line(name, fetch_line(name))
             else:
                 data["lines"][name] = make_rail_line(fetch_rail())
             data["updated"][name] = date.today().isoformat()
@@ -269,6 +302,8 @@ if __name__ == "__main__":
         reason = e if type(e) is RuntimeError else type(e).__name__
         raise SystemExit(f"시간표를 받지 못했습니다: {reason}. 다시 실행하면 이어서 받습니다") from None
     FILE.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    shutil.rmtree(RAW_DIR, ignore_errors=True)   # 다 저장했으니 받는 중에 쓰던 파일은 지운다
+    for name in wanted:   # 다 저장했으니 받는 중에 쓰던 파일은 지운다. 아직 받고 있는 다른 노선의 것은 둔다
+        for file in RAW_DIR.glob(f"{name}_*.json"):
+            file.unlink()
     print("저장:", FILE.name, data["updated"], {name: {tag: len(t) for tag, t in line["days"].items()}
                                                for name, line in data["lines"].items()})

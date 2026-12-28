@@ -36,12 +36,24 @@ NOT_SEEN_AFTER_MIN = 3
 #   show_delay    목록 맨 위에 "지금 평균 N분 지연"을 보여 줄지
 #   show_not_seen 떠났어야 하는데 안 보이는 열차를 빼지 않고 "확인 안 됨"으로 보여 줄지.
 #                 열차가 드문 노선은 한 대가 빠지면 많이 기다리게 된다
+# 서울시 시간표 API로 받는 노선에만 있는 것 (받아서 저장할 때 쓴다)
+#   letters       시간표의 열차 번호에 붙은 글자. 실시간 번호에는 없어서 뗀다. 예) 4호선 K4662, 3호선 3257K, 9호선 E9643(급행)
+#   updn          시간표의 방향 숫자 → 실시간의 방향 숫자. 9호선만 다른 노선과 반대다
+#   express       급행이 있는지. 있으면 역에서 떠나는 시각과 급행이 지나치는 역도 저장한다
+UPDN = {"1": "0", "2": "1"}
 LINES = {
-    "3호선": {"short": "3호선", "icon": "🚇", "seoul_name": "03호선", "show_delay": True, "show_not_seen": False},
-    "4호선": {"short": "4호선", "icon": "🚇", "seoul_name": "04호선", "show_delay": True, "show_not_seen": False},
-    "5호선": {"short": "5호선", "icon": "🚇", "seoul_name": "05호선", "show_delay": False, "show_not_seen": False},
-    "7호선": {"short": "7호선", "icon": "🚇", "seoul_name": "07호선", "show_delay": True, "show_not_seen": False},
-    "8호선": {"short": "8호선", "icon": "🚇", "seoul_name": "08호선", "show_delay": True, "show_not_seen": False},
+    "3호선": {"short": "3호선", "icon": "🚇", "seoul_name": "03호선", "show_delay": True, "show_not_seen": False,
+            "letters": "K", "updn": UPDN, "express": False},
+    "4호선": {"short": "4호선", "icon": "🚇", "seoul_name": "04호선", "show_delay": True, "show_not_seen": False,
+            "letters": "K", "updn": UPDN, "express": False},
+    "5호선": {"short": "5호선", "icon": "🚇", "seoul_name": "05호선", "show_delay": False, "show_not_seen": False,
+            "letters": "", "updn": UPDN, "express": False},
+    "7호선": {"short": "7호선", "icon": "🚇", "seoul_name": "07호선", "show_delay": True, "show_not_seen": False,
+            "letters": "", "updn": UPDN, "express": False},
+    "8호선": {"short": "8호선", "icon": "🚇", "seoul_name": "08호선", "show_delay": True, "show_not_seen": False,
+            "letters": "", "updn": UPDN, "express": False},
+    "9호선": {"short": "9호선", "icon": "🚇", "seoul_name": "09호선", "show_delay": True, "show_not_seen": False,
+            "letters": "CE", "updn": {"1": "1", "2": "0"}, "express": True},
     "경의중앙선": {"short": "경의중앙", "icon": "🚆", "seoul_name": None, "show_delay": True, "show_not_seen": True},
 }
 

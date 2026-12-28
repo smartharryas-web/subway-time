@@ -148,7 +148,7 @@ def test_make_line_groups_by_train():
     a = rows("5001", "2", ("방화", "00:00:00", "23:58:00"), ("화곡", "24:01:00", "24:01:30"), ("강동", "24:05:00", "00:00:00"))
     b = rows("5003", "2", ("화곡", "00:00:00", "05:30:00"), ("강동", "05:34:00", "00:00:00"))   # 중간 역에서 출발
     empty = rows("5901", "2", ("방화", "00:00:00", "05:00:00"), ("강동", "05:06:00", "00:00:00"))   # 화곡을 건너뜀 → 회송
-    made = make_line({"1": [*reversed(a), *b, *empty]})   # 역 순서가 뒤섞여 와도 시각 순서로 맞춘다
+    made = make_line("4호선", {"1": [*reversed(a), *b, *empty]})   # 역 순서가 뒤섞여 와도 시각 순서로 맞춘다
     assert made["routes"] == [["화곡", "강동"], ["방화", "화곡", "강동"]]
     assert made["days"]["1"] == [["5003", "1", 0, [19800, 20040]], ["5001", "1", 1, [86280, 86460, 86700]]]
 
@@ -156,18 +156,36 @@ def test_make_line_groups_by_train():
     k = rows("K4310", "1", ("안산", "24:00:00", "07:32:30"), ("금정", "07:55:00", "00:00:00"))
     blank = {**k[0], "STATION_NM": "오이도", "ARRIVETIME": "00:00:00", "LEFTTIME": "24:00:00"}
     more = rows("4002", "1", ("안산", "00:00:00", "08:00:00"), ("금정", "08:20:00", "08:20:30"), ("이촌", "08:50:00", "00:00:00"))
-    assert [t[0] for t in make_line({"1": [*k, blank, *more]})["days"]["1"]] == ["4310", "4002"]
+    assert [t[0] for t in make_line("4호선", {"1": [*k, blank, *more]})["days"]["1"]] == ["4310", "4002"]
     with pytest.raises(RuntimeError, match="겹치는"):
-        make_line({"1": [*k, *rows("4310", "1", ("안산", "00:00:00", "09:00:00"), ("금정", "09:20:00", "00:00:00")), *more]})
+        make_line("4호선", {"1": [*k, *rows("4310", "1", ("안산", "00:00:00", "09:00:00"), ("금정", "09:20:00", "00:00:00")), *more]})
 
     # 3호선은 K가 번호 뒤에 붙는다. 예) 시간표 3257K = 실시간 3257. 이것도 겹치면 멈춘다
     back = rows("3257K", "2", ("대화", "00:00:00", "07:00:00"), ("삼송", "07:10:00", "07:10:30"), ("오금", "08:20:00", "00:00:00"))
-    assert [t[0] for t in make_line({"1": back})["days"]["1"]] == ["3257"]
+    assert [t[0] for t in make_line("3호선", {"1": back})["days"]["1"]] == ["3257"]
     with pytest.raises(RuntimeError, match="겹치는"):
-        make_line({"1": [*back, *({**r, "TRAIN_NO": "3257"} for r in back)]})
+        make_line("3호선", {"1": [*back, *({**r, "TRAIN_NO": "3257"} for r in back)]})
 
     with pytest.raises(RuntimeError, match="역 순서"):   # 마지막 역이 빠진 채로 왔다
-        make_line({"1": a[:-1]})
+        make_line("4호선", {"1": a[:-1]})
+
+
+def test_make_line_express_without_passing_rows():
+    # 9호선: 번호 앞에 C(일반)와 E(급행), 방향 숫자는 다른 노선과 반대. 급행이 지나치는 역은 줄이 없다
+    slow = rows("C9002", "1", ("염창", "00:00:00", "06:00:00"), ("신목동", "06:02:00", "06:02:30"),
+                ("선유도", "06:03:30", "06:06:30"), ("당산", "06:07:30", "00:00:00"))   # 달리는 시간 2분, 1분, 1분
+    fast = rows("E9602", "1", ("염창", "00:00:00", "06:01:00"), ("당산", "06:05:00", "00:00:00"))
+    more = rows("E9604", "1", ("염창", "00:00:00", "07:01:00"), ("당산", "07:05:00", "07:05:30"), ("여의도", "07:08:00", "00:00:00"))
+    longer = rows("C9004", "1", ("당산", "00:00:00", "07:20:00"), ("국회의사당", "07:22:00", "07:22:30"), ("여의도", "07:24:00", "00:00:00"))
+    made = make_line("9호선", {"1": [*slow, *fast, *more, *rows("C9006", "1", ("염창", "00:00:00", "08:00:00"), ("신목동", "08:02:00", "08:02:30"),
+                     ("선유도", "08:03:30", "08:04:00"), ("당산", "08:05:00", "08:05:30"), ("국회의사당", "08:07:30", "08:08:00"),
+                     ("여의도", "08:09:30", "00:00:00")), *longer]})
+    trains = {t[0]: t for t in made["days"]["1"]}
+    assert all(t[1] == "1" for t in trains.values())
+    # 4분을 2:1:1로 나눈다 → 신목동은 2분 뒤, 선유도는 3분 뒤. 서지 않으니 None
+    assert (trains["9602"][3], trains["9602"][4]) == ([21660, 21780, 21840, 21900], [0, None, None, 0])
+    assert made["routes"][trains["9604"][2]] == ["염창", "신목동", "선유도", "당산", "국회의사당", "여의도"]
+    assert trains["9002"][4] == [0, 30, 180, 0]   # 선유도에서 3분 서서 급행을 먼저 보낸다
 
 
 def rail_rows(no, *stops, day="8"):
@@ -383,6 +401,34 @@ def test_line8_train_waiting_for_its_run():
     now = datetime(2026, 12, 28, 17, 32, tzinfo=subway.KST)
     [x] = [x for x in subway.line_arrivals("8호선", "잠실", "별내", now, [live]) if x["train_no"] == "8240"]
     assert x["status"] == "timetable"
+
+
+# ── 저장된 진짜 9호선 시간표로 확인 (급행)
+def test_real_line9_express_does_not_stop(monkeypatch):
+    trains = timetable.line_trains("9호선", datetime(2026, 12, 23, 12, tzinfo=subway.KST))
+    express = {no for no, t in trains.items() if t["passes"]}
+    assert len(express) > 200 and all("선유도" in trains[no]["passes"] for no in express if "선유도" in trains[no]["stops"])
+    for a, b in (("선유도", "여의도"), ("여의도", "선유도")):
+        found = {x["train_no"] for x in real(monkeypatch, a, b, 23, "04:30", "9호선")}
+        assert len(found) > 100 and not found & express   # 급행이 서지 않는 역에서 타거나 내리면 급행이 나오지 않는다
+    found = {x["train_no"] for x in real(monkeypatch, "당산", "여의도", 23, "04:30", "9호선")}
+    assert found & express and found - express
+    now = datetime(2026, 12, 23, 4, 30, tzinfo=subway.KST)
+    only = {x["train_no"] for x in subway.line_arrivals("9호선", "당산", "여의도", now, [], express_only=True)}
+    assert only == found & express
+
+
+def test_line9_express_at_station_it_passes():
+    # 급행이 서지 않는 등촌에 있다고 나와도 목록에서 사라지지 않는다. 지나가는 시각은 어림값이라 지연을 구할 때만 쓴다
+    now = datetime(2026, 12, 28, 18, tzinfo=subway.KST)
+    no, ride = next((no, t) for no, t in timetable.line_trains("9호선", now).items()
+                    if t["updn"] == "1" and "등촌" in t["passes"] and "당산" in t["stops"] and t["stops"]["등촌"] > 18 * 3600)
+    came = timetable.at(now.date(), ride["stops"]["등촌"]) + timedelta(minutes=2)
+    live = {"trainNo": no, "statnNm": "등촌", "statnTnm": "중앙보훈병원", "trainSttus": "1",
+            "updnLine": "1", "recptnDt": came.strftime("%Y-%m-%d %H:%M:%S")}
+    [x] = [x for x in subway.line_arrivals("9호선", "당산", "여의도", came, [live]) if x["status"] == "live"]
+    assert (x["train_no"], x["station"], x["delay_min"], x["gone"]) == (no, "등촌", 2, False)
+    assert x["at"] == timetable.at(now.date(), ride["stops"]["당산"]) + timedelta(minutes=2)
 
 
 def test_download_continues_where_it_stopped(monkeypatch, tmp_path):
